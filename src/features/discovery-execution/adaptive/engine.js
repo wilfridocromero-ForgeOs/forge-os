@@ -176,4 +176,4 @@ function buildReport(sectorId, answers = {}, { source = 'sintetico' } = {}) {
   };
 }
 
-export { getQuestions, pruneAnswers, buildReport };
+export { getQuestions, pruneAnswers, buildReport, scoreLabels };

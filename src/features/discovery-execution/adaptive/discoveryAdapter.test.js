@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { questions, sectors } from "./data.js";
-import { bindAdaptiveAssessment, prioritizeBarberTemplates, projectAdaptiveDiscovery } from "./discoveryAdapter.js";
+import { questions, sectors, UNKNOWN } from "./data.js";
+import { getQuestions } from "./engine.js";
+import { bindAdaptiveAssessment, completedPracticeReport, prioritizeBarberTemplates, projectAdaptiveDiscovery } from "./discoveryAdapter.js";
 
 test("the barber catalog promotes only published local barber diagnostics without losing other options", () => {
   const barber = assessmentFor().discovery_templates;
@@ -99,4 +100,82 @@ test("resume uses native response IDs and drops stale branch evidence", () => {
   assert.ok(reviewed.report.findings.every((finding) =>
     finding.evidence.every(({ questionId }) => questionId !== "canal-citas")
   ));
+});
+
+function finalizedBarber(answerFor = (question) => question.options[0].id) {
+  const assessment = assessmentFor();
+  const binding = bindAdaptiveAssessment(assessment);
+  const answers = {};
+  const rows = [];
+  for (const question of questions) {
+    if (!getQuestions("barberia", answers).includes(question)) continue;
+    const value = answerFor(question);
+    answers[question.id] = value;
+    rows.push({ assessment_id: assessment.id, discovery_question_id: binding.ids.get(question.id), question_id: null, response_value: value });
+  }
+  Object.assign(assessment, {
+    status: "completed", score: null, completed_at: "2026-11-27T12:00:00Z", discovery_responses: rows,
+    diagnosis: { kind: "informative", calculation: "informative_discovery_v1", hasScore: false,
+      totalQuestions: binding.ids.size, answeredQuestions: rows.length },
+  });
+  return { assessment, binding };
+}
+
+test("the 28 barber questions have reachable paths and every rule condition references an earlier defined option", () => {
+  const model = questions.filter(question => !question.sector || question.sector === "barberia");
+  assert.equal(new Set(model.map(question => question.id)).size, 28);
+  for (const question of model) {
+    const answers = {};
+    function enable(target) {
+      for (const condition of target.when || []) {
+        const parent = model.find(item => item.id === condition.question);
+        assert.ok(parent && model.indexOf(parent) < model.indexOf(target));
+        assert.ok(condition.answers.every(answer => parent.options.some(option => option.id === answer)));
+        enable(parent);
+        answers[parent.id] = condition.answers[0];
+      }
+    }
+    enable(question);
+    assert.ok(getQuestions("barberia", answers).includes(question));
+  }
+});
+
+test("a complete declared assessment reports five areas with evidence and leaves unknown evidence unscored", () => {
+  for (const answerFor of [q => q.options[0].id, () => UNKNOWN]) {
+    const { assessment, binding } = finalizedBarber(answerFor);
+    const report = completedPracticeReport(assessment, binding, "org-a");
+    assert.equal(report.source, "declarado");
+    assert.equal(report.dimensions.length, 5);
+    assert.equal(report.answered, assessment.discovery_responses.length);
+    assert.ok(report.answered < binding.ids.size);
+    assert.ok(report.dimensions.every(area => area.scoreCoverage.known <= area.scoreCoverage.applicable));
+    if (report.pending.length === report.answered) {
+      assert.ok(report.dimensions.every(area => area.score === null && area.scoreCoverage.known === 0));
+    } else {
+      assert.ok(report.dimensions.some(area => area.scoreCoverage.known > 0));
+    }
+  }
+});
+
+test("a completed report rejects conflicting receipts, hidden answers, duplicates and unrelated rows", () => {
+  const valid = finalizedBarber();
+  assert.equal(completedPracticeReport(valid.assessment, valid.binding, "org-b"), null);
+  for (const mutate of [
+    (a) => { a.score = 0; }, (a) => { a.status = "in_progress"; },
+    (a) => { a.diagnosis.calculation = "legacy"; }, (a) => { a.diagnosis.totalQuestions = 0; },
+    (a) => { a.discovery_responses[0].assessment_id = "other"; },
+    (a) => { a.discovery_responses[0].response_value = "other"; },
+    (a) => { a.discovery_responses[0].question_id = "scorable"; },
+    (a) => { a.discovery_responses[1] = a.discovery_responses[0]; },
+    (a) => { a.discovery_responses.pop(); a.diagnosis.answeredQuestions--; },
+    (a, b) => {
+      const hidden = [...b.ids.values()].find(id => a.discovery_responses.every(row => row.discovery_question_id !== id));
+      a.discovery_responses.push({ ...a.discovery_responses[0], discovery_question_id: hidden });
+      a.diagnosis.answeredQuestions++;
+    },
+  ]) {
+    const { assessment, binding } = finalizedBarber();
+    mutate(assessment, binding);
+    assert.equal(completedPracticeReport(assessment, binding, "org-a"), null);
+  }
 });

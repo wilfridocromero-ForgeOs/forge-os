@@ -22,7 +22,7 @@ const assessmentSelect = `
   clients(id, company_name, contact_name, industry, division_id),
   discovery_templates(${publishedTemplateSelect}),
   discovery_responses(
-    id, discovery_question_id, question_id, response_value, numeric_score,
+    id, assessment_id, discovery_question_id, question_id, response_value, numeric_score,
     answered_by, created_at, updated_at
   ),
   discovery_category_results(

@@ -24,7 +24,7 @@ import {
   normalizeDiscoveryResponseType,
 } from "../features/discovery/responseTypes";
 import {
-  bindAdaptiveAssessment, discoveryTemplateDescription, prioritizeBarberTemplates, projectAdaptiveDiscovery,
+  bindAdaptiveAssessment, completedPracticeReport, discoveryTemplateDescription, prioritizeBarberTemplates, projectAdaptiveDiscovery,
 } from "../features/discovery-execution/adaptive/discoveryAdapter";
 import { discoveryOrbReturnTarget } from "../features/orb/orbDiagnosticHandoff";
 import "./DiscoveryExecution.css";
@@ -500,8 +500,8 @@ function AssessmentScreen() {
 export function DiscoveryResult() { return <DiscoveryScope Screen={AssessmentResultScreen} />; }
 function AssessmentResultScreen() {
   const { assessmentId } = useParams();
-  const { profile, user } = useAuth();
-  const organizationId = profile?.organization_id;
+  const { organization, user } = useAuth();
+  const organizationId = organization?.id;
   const location = useLocation();
   const returnToOrb = discoveryOrbReturnTarget(location.state, { organizationId, userId: user?.id });
   const [assessment, setAssessment] = useState(null);
@@ -529,12 +529,7 @@ function AssessmentResultScreen() {
     assessment.diagnosis?.hasScore !== false || assessment.score !== null)) {
     return <Page className="dx-page"><ErrorState text={binding.error || "El resultado informativo no está disponible."} /></Page>;
   }
-  const adaptiveResult = binding ? projectAdaptiveDiscovery(binding, Object.fromEntries(
-    assessment.discovery_responses.map((item) => [item.discovery_question_id, item.response_value]),
-  )).report : null;
-  if (adaptiveResult && !adaptiveResult.complete) {
-    return <Page className="dx-page"><ErrorState text="El resultado adaptativo carece de respuestas revisadas." /></Page>;
-  }
+  const adaptiveResult = binding ? completedPracticeReport(assessment, binding, organizationId) : null;
 
   const hasScore = assessment.score !== null && assessment.diagnosis?.hasScore !== false;
   const scoreProgress = Math.min(Math.max(Number(assessment.score) || 0, 0), 100);
@@ -552,7 +547,19 @@ function AssessmentResultScreen() {
       {hasScore ? <div className="dx-score-display" style={{ "--dx-score-progress": `${scoreProgress}%` }}><strong>{Math.round(Number(assessment.score))}</strong><span>/ {assessment.max_score}</span><small>Score general</small></div> : <div className="dx-informative-result"><BookOpen size={25} /><div><h2>Información registrada correctamente</h2><p>Este Discovery no contiene preguntas puntuables, por lo que no genera un Score.</p></div></div>}
     </section>
 
-    {adaptiveResult && <AdaptiveFindings report={adaptiveResult} />}
+    {binding && !adaptiveResult && <p role="status">Las respuestas disponibles y el registro de finalización no permiten verificar los niveles por área de esta evaluación.</p>}
+    {adaptiveResult && <>
+      <section>
+        <SectionHeading title="Prácticas por área" text="Estos niveles se calculan con las respuestas declaradas en esta evaluación. La cobertura indica cuántas respuestas sustentan el nivel de cada área." />
+        <div className="dx-category-grid">{adaptiveResult.dimensions.map(dimension =>
+          <article className="dx-category-card" key={dimension.id}>
+            <h3>{dimension.label}</h3>
+            <p>{dimension.scoreLabel}</p>
+            <small>{dimension.scoreCoverage.known} de {dimension.scoreCoverage.applicable} respuestas aplicables con evidencia</small>
+          </article>)}</div>
+      </section>
+      <AdaptiveFindings report={adaptiveResult} />
+    </>}
     {hasScore && <>
       <section><SectionHeading title="Categorías evaluadas" text="Resultados calculados por el motor Score sobre el alcance de este Discovery." />
         <div className="dx-category-grid">{assessment.discovery_category_results.map((result) => <article className="dx-category-card" key={result.id}><div><span>{result.score_categories?.name}</span><b>{Math.round(Number(result.percentage))}%</b></div><i><span style={{ width: `${result.percentage}%` }} /></i><small>{statusLabel(result.status)}</small></article>)}</div>
@@ -600,7 +607,7 @@ function Choice({ active, onClick, children }) { return <button type="button" cl
 function SectionHeading({ title, text }) { return <div className="dx-title"><h2>{title}</h2><p>{text}</p></div>; }
 
 function subjectLabel(assessment) {
-  return assessment.clients?.company_name || "Mi organización";
+  return assessment.clients?.company_name || (assessment.client_id != null ? "Cliente vinculado" : "Evaluación sin cliente vinculado");
 }
 
 function TemplateCard({ template, onStart }) {

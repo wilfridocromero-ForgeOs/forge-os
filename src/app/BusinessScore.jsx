@@ -11,6 +11,7 @@ import { loadBusinessWorkspaceProfile } from "../services/BusinessWorkspaceProfi
 import { useBusinessExperience } from "../features/organization-onboarding/useBusinessExperience";
 import { isAuthorizedBusiness } from "../features/organization-onboarding/businessExperience.js";
 import { dimensions } from "../features/discovery-execution/adaptive/data.js";
+import { scoreLabels } from "../features/discovery-execution/adaptive/engine.js";
 
 export default function BusinessScore() {
   const auth = useAuth();
@@ -46,8 +47,16 @@ export default function BusinessScore() {
         <div className="mt-4 grid gap-3 md:grid-cols-2">{isBarber
           ? dimensions.map(dimension => <Item key={dimension.id} text={dimension.label} />)
           : <><Item text="Salud operativa y organización" /><Item text="Presencia digital y experiencia del cliente" /><Item text="Ventas, seguimiento y oportunidades" /><Item text="Procesos, documentación y próximos pasos" /></>}</div>
-        <p className="mt-5 text-sm leading-6 text-zinc-500">Esta vista consulta el perfil de la empresa. Un resultado de Discovery requiere una evaluación verificada.</p>
-        {isBarber && canAccess("discovery") && <Link className="mt-3 inline-flex min-h-11 items-center rounded-xl border border-zinc-700 px-4 text-sm font-semibold" to="/discovery">Ver mi diagnóstico</Link>}
+        {isBarber ? <details className="mt-5 text-sm leading-6 text-zinc-300">
+          <summary className="cursor-pointer py-2 font-semibold">Cómo se interpretan las respuestas</summary>
+          <p>Discovery elige las preguntas según las respuestas de cada evaluación. En el resultado puedes consultar el nivel de prácticas de cada área y cuántas respuestas lo sustentan.</p>
+          <ul className="my-2 list-disc pl-5">{scoreLabels.map(label => <li key={label}>{label}</li>)}</ul>
+          <p>Las respuestas desconocidas quedan pendientes. El Business Score global requiere un modelo de puntuación publicado para la barbería.</p>
+        </details> : <p className="mt-5 text-sm leading-6 text-zinc-500">Esta vista consulta el perfil de la empresa. Un resultado de Discovery requiere una evaluación verificada.</p>}
+        {isBarber && canAccess("discovery") && <div className="mt-3 flex flex-wrap gap-3">
+          <Link className="inline-flex min-h-11 items-center rounded-xl border border-zinc-700 px-4 text-sm font-semibold" to="/discovery">Abrir Discovery</Link>
+          <Link className="inline-flex min-h-11 items-center px-2 text-sm underline" to="/discovery?view=history">Consultar historial</Link>
+        </div>}
       </Card>
     </Page>
   );

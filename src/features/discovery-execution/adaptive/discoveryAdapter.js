@@ -98,3 +98,25 @@ export function projectAdaptiveDiscovery(binding, values) {
     report: buildReport(binding.sector, answers, { source: "declarado" }),
   };
 }
+
+/** Read the native finalizer's receipt with the responses returned by the assessment's RLS-scoped query. */
+export function completedPracticeReport(assessment, binding, organizationId) {
+  const receipt = assessment.diagnosis;
+  const rows = assessment.discovery_responses;
+  if (!organizationId || assessment.organization_id !== organizationId || !binding?.ids ||
+      assessment.status !== "completed" || !assessment.completed_at || assessment.score !== null ||
+      receipt?.kind !== "informative" || receipt.hasScore !== false ||
+      receipt.calculation !== "informative_discovery_v1" || receipt.totalQuestions !== binding.ids.size ||
+      !Array.isArray(rows) || receipt.answeredQuestions !== rows.length) return null;
+
+  const ids = new Set(binding.ids.values());
+  const values = Object.create(null);
+  for (const row of rows) {
+    if (row?.assessment_id !== assessment.id || !ids.has(row.discovery_question_id) ||
+        Object.hasOwn(values, row.discovery_question_id) || row.question_id !== null) return null;
+    values[row.discovery_question_id] = row.response_value;
+  }
+  const { report } = projectAdaptiveDiscovery(binding, values);
+  // Missing answers, hidden branches and unrecognized options cannot support a completed report.
+  return report.complete && report.answered === rows.length ? report : null;
+}
