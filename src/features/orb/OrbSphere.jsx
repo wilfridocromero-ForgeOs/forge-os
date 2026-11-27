@@ -1,6 +1,6 @@
 import "./OrbSphere.css";
 
-const VALID_STATES = new Set(["resting", "listening", "thinking", "executing", "complete"]);
+const VALID_STATES = new Set(["resting", "listening", "thinking", "executing", "complete", "error"]);
 
 export default function OrbSphere({ size = 48, state = "resting", className = "" }) {
   const visualState = VALID_STATES.has(state) ? state : "resting";

@@ -11,7 +11,9 @@ test("terminal errors leave thinking state and render the existing safe failure"
   assert.doesNotMatch(errorBranch, /throw/);
   assert.match(orbSource, /finally \{ requestController\.current = null; setSending\(false\); \}/);
   assert.match(orbSource, /message\.displayStatus === "failed"/);
-  assert.match(orbSource, /La respuesta no pudo completarse\./);
+  // The failure copy comes from the shared classifier, not a fixed string.
+  assert.match(orbSource, /describeAssistantFailure\(message\)/);
+  assert.doesNotMatch(orbSource, /La respuesta no pudo completarse\./);
 });
 
 test("service propagates one terminal error after the reader lifecycle ends", () => {
@@ -22,5 +24,5 @@ test("service propagates one terminal error after the reader lifecycle ends", ()
 
 test("a persisted completed or failed assistant is reconciled once", () => {
   assert.match(orbSource, /\["completed", "failed"\]\.includes\(item\.displayStatus\)/);
-  assert.match(orbSource, /if \(terminalAssistant\) setMessages\(normalized\)/);
+  assert.match(orbSource, /if \(terminalAssistant\) setMessages\(preserveInterruptedPartials\(normalized, interruptedPartials\.current\)\)/);
 });

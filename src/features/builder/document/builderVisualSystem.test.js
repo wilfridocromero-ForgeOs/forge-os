@@ -24,8 +24,8 @@ test("complete premium document remains valid and backward compatible", () => {
 });
 
 test("pending SQL migration mirrors strict appearance and button contracts", async () => {
-  const formSql = await readFile(new URL("../../../../supabase/migrations/20260904110000_builder_form_drafts_v1.sql", import.meta.url), "utf8");
-  const landingSql = await readFile(new URL("../../../../supabase/migrations/20260905120000_builder_header_socials_v1.sql", import.meta.url), "utf8");
+  const formSql = await readFile(new URL("../../../../docs/source-archive/builder/27d6c85bbdc19184cdc8a2a6cd35b7f38edbce7e/20260904110000_builder_form_drafts_v1.sql.source", import.meta.url), "utf8");
+  const landingSql = await readFile(new URL("../../../../docs/source-archive/builder/27d6c85bbdc19184cdc8a2a6cd35b7f38edbce7e/20260905120000_builder_header_socials_v1.sql.source", import.meta.url), "utf8");
   for (const token of ["builder_visual_appearance_v1_is_valid","premium_dark","metallic","floating","ambient","texture","appearance"]) assert.match(`${formSql}\n${landingSql}`,new RegExp(token));
   for (const variant of ["gradient","glass","soft","elevated"]) assert.match(landingSql,new RegExp(variant));
   assert.doesNotMatch(`${formSql}\n${landingSql}`,/custom_css|style_css|css_text/);

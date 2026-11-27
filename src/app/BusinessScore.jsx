@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useOrganizationResource } from "../hooks/useOrganizationResource";
 import { Building2, CheckCircle2, ClipboardCheck, Target } from "lucide-react";
 
 import Card from "../components/ui/Card";
@@ -7,28 +8,21 @@ import OrvesenScore from "../components/business/OrvesenScore";
 import { useAuth } from "../Context/AuthContext";
 import { supabase } from "../lib/supabase";
 
+async function loadBusiness(organizationId) {
+  const { data, error } = await supabase.from("clients")
+    .select("id, company_name, contact_name, industry, status, score, email, phone, website, portal_enabled")
+    .eq("workspace_organization_id", organizationId)
+    .maybeSingle();
+  if (error) throw error;
+  return data || null;
+}
+
 export default function BusinessScore() {
   const { profile } = useAuth();
-  const [business, setBusiness] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
-
-  useEffect(() => {
-    if (!profile?.organization_id) return;
-    setLoading(true);
-    supabase.from("clients")
-      .select("id, company_name, contact_name, industry, status, score, email, phone, website, portal_enabled")
-      .eq("workspace_organization_id", profile.organization_id)
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (error) setMessage(error.message);
-        setBusiness(data || null);
-        setLoading(false);
-      });
-  }, [profile?.organization_id]);
+  const { data: business, loading, error: message } = useOrganizationResource(profile?.organization_id, loadBusiness, null);
 
   const completeness = useMemo(() => {
-    if (!business) return 0;
+    if (!business) return null;
     const values = [business.company_name, business.contact_name, business.industry, business.email, business.phone, business.website];
     return Math.round((values.filter(Boolean).length / values.length) * 100);
   }, [business]);
@@ -37,18 +31,18 @@ export default function BusinessScore() {
 
   return (
     <Page className="space-y-5">
-      <div><p className="text-xs uppercase tracking-[0.3em] text-zinc-500">Inteligencia del negocio</p><h1 className="mt-2 text-3xl font-semibold text-white">Business Score</h1><p className="mt-2 text-zinc-400">Una evaluación exclusiva de tu negocio. No muestra información ni puntuaciones internas de ORVESEN.</p></div>
+      <div><p className="text-xs uppercase tracking-[0.3em] text-zinc-500">Inteligencia del negocio</p><h1 className="mt-2 text-3xl font-semibold text-white">Business Score</h1><p className="mt-2 text-zinc-400">Consulta la puntuación registrada y los datos disponibles en el perfil de tu negocio.</p></div>
       {message && <div className="rounded-xl border border-zinc-700 bg-zinc-900 p-4 text-sm text-zinc-300">{message}</div>}
       <section className="grid gap-4 xl:grid-cols-[1fr_.8fr]">
-        <OrvesenScore label="BUSINESS SCORE" score={score} max={1000} status={business?.status || "Evaluación pendiente"} description={score ? "Este resultado corresponde únicamente a tu negocio." : "Tu score aparecerá después de completar el diagnóstico inicial del negocio."} loading={loading} compact />
+        <OrvesenScore label="BUSINESS SCORE" score={score} max={1000} status={business?.status || "Evaluación pendiente"} description={score ? "Puntuación registrada en el perfil de este negocio." : "El Score estará disponible cuando exista un resultado verificado para este negocio."} loading={loading} compact />
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-1">
           <Summary icon={Building2} label="Negocio" value={business?.company_name || "Vinculación pendiente"} />
-          <Summary icon={CheckCircle2} label="Perfil completo" value={`${completeness}%`} />
+          <Summary icon={CheckCircle2} label="Perfil completo" value={completeness == null ? "Desconocido" : `${completeness}%`} />
           <Summary icon={Target} label="Estado" value={business?.status || "Pendiente"} />
-          <Summary icon={ClipboardCheck} label="Evaluación" value={score ? "Disponible" : "Sin completar"} />
+          <Summary icon={ClipboardCheck} label="Evaluación" value={score ? "Puntuación registrada" : "Sin resultado verificado"} />
         </div>
       </section>
-      <Card hover={false} contentClassName="p-5 sm:p-6"><h2 className="text-lg font-semibold text-white">¿Qué incluirá este score?</h2><div className="mt-4 grid gap-3 md:grid-cols-2"><Item text="Salud operativa y organización" /><Item text="Presencia digital y experiencia del cliente" /><Item text="Ventas, seguimiento y oportunidades" /><Item text="Procesos, documentación y próximos pasos" /></div><p className="mt-5 text-sm leading-6 text-zinc-500">Los resultados se generarán con Discovery y datos reales. Nadie podrá escribir o alterar manualmente la puntuación.</p></Card>
+      <Card hover={false} contentClassName="p-5 sm:p-6"><h2 className="text-lg font-semibold text-white">Aspectos del negocio</h2><div className="mt-4 grid gap-3 md:grid-cols-2"><Item text="Salud operativa y organización" /><Item text="Presencia digital y experiencia del cliente" /><Item text="Ventas, seguimiento y oportunidades" /><Item text="Procesos, documentación y próximos pasos" /></div><p className="mt-5 text-sm leading-6 text-zinc-500">Esta vista consulta el perfil de la empresa. Un resultado de Discovery requiere una evaluación verificada.</p></Card>
     </Page>
   );
 }

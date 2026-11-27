@@ -28,6 +28,40 @@ export async function listOrbConversations() {
   return data || [];
 }
 
+// Read-only: the same select policy (own organization, creator) covers
+// archived conversations. Most recently archived first.
+export async function listOrbArchivedConversations() {
+  const { data, error } = await supabase.from("orb_conversations")
+    .select("id, title, status, created_at, updated_at, last_message_at")
+    .eq("status", "archived")
+    .order("updated_at", { ascending: false })
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
+// Users may only update title and status of their own conversations (column
+// grant + RLS by organization and creator). Zero matching rows (another
+// organization, deleted, not the creator) fails through .single().
+async function updateOrbConversation(conversationId, patch) {
+  const { data, error } = await supabase.from("orb_conversations")
+    .update(patch)
+    .eq("id", conversationId)
+    .select("id, title, status, created_at, updated_at, last_message_at")
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function renameOrbConversation(conversationId, title) {
+  return updateOrbConversation(conversationId, { title });
+}
+
+export async function setOrbConversationStatus(conversationId, status) {
+  if (status !== "active" && status !== "archived") throw new Error("Invalid conversation status");
+  return updateOrbConversation(conversationId, { status });
+}
+
 export async function createOrbConversation(title) {
   const { data, error } = await supabase.rpc("create_orb_conversation", {
     target_title: title.trim().slice(0, 120) || "Nueva conversación",

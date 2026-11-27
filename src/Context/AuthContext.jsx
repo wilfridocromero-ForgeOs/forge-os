@@ -4,6 +4,8 @@ import { CAPABILITIES, getRoleCapabilities } from "../config/capabilities";
 import { updateOrganizationName as persistOrganizationName } from "../services/OrganizationService";
 import { createIdentityRequestKey } from "./authIdentityRequest";
 
+import { orbDraftStore } from "../features/orb/orbDrafts";
+
 const AuthContext = createContext();
 const IDENTITY_RETRY_DELAYS_MS = [0, 500, 1500];
 
@@ -43,6 +45,7 @@ export function AuthProvider({ children }) {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (!active) return;
+      if (!nextSession) orbDraftStore.purgeAll();
       setSession(nextSession);
       setSessionResolved(true);
       setIdentity((current) => {

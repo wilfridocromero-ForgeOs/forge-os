@@ -9,10 +9,10 @@ const projectService = readFileSync(new URL("../../services/ProjectService.js", 
 const projectPage = readFileSync(new URL("../../app/ProjectPage.jsx", import.meta.url), "utf8");
 const projectDetail = readFileSync(new URL("../projects/ProjectDetail.jsx", import.meta.url), "utf8");
 
-test("proposal card exposes explicit confirm/cancel states and a supported task route", () => {
+test("proposal card maps every lifecycle state, uses Aprobar/Descartar and a supported task route", () => {
   for (const state of ["proposed", "executing", "completed", "cancelled", "expired", "failed"]) assert.match(component, new RegExp(state));
-  assert.match(component, /Confirmar/);
-  assert.match(component, /Cancelar/);
+  assert.match(component, /<OrbProposalCard/);
+  assert.doesNotMatch(component, /Confirmar|Cancelar/);
   assert.match(component, /\/proyectos\/\$\{display\.project_id\}\?tab=work&task=\$\{proposal\.result_entity_id\}/);
 });
 
@@ -24,7 +24,8 @@ test("execution sends only proposal identity and hash, never business arguments"
 });
 
 test("proposals recover from backend for both Orb surfaces", () => {
-  assert.match(orb, /listOrbActionProposals\(activeConversationId\)/);
+  assert.match(orb, /actions: listOrbActionProposals/);
+  assert.match(orb, /loadConversationSnapshot\(conversationId, orbLoaders\)/);
   assert.match(orb, /OrbActionProposal/);
   assert.match(orb, /export function OrbExperience/);
 });

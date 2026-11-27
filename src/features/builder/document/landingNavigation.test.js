@@ -18,7 +18,7 @@ test("LandingDocument accepts stable section anchors and typed Header navigation
 });
 
 test("SQL validator explicitly allowlists navigation targets without arbitrary CSS", async () => {
-  const sql = await readFile(new URL("../../../../supabase/migrations/20260905120000_builder_header_socials_v1.sql", import.meta.url), "utf8");
+  const sql = await readFile(new URL("../../../../docs/source-archive/builder/27d6c85bbdc19184cdc8a2a6cd35b7f38edbce7e/20260905120000_builder_header_socials_v1.sql.source", import.meta.url), "utf8");
   for (const value of ["section_id","asset_id","email","phone","line_height","letter_spacing"]) assert.match(sql,new RegExp(value));
   assert.doesNotMatch(sql,/style\s*->>\s*'css'|custom_css/);
 });

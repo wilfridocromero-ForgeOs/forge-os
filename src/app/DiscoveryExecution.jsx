@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft, ArrowRight, BarChart3, BookOpen, Building2, Check, CheckCircle2,
   ChevronRight, CircleAlert, ClipboardCheck, LoaderCircle, PencilRuler,
@@ -22,6 +22,10 @@ import {
   normalizeDiscoveryOptions,
   normalizeDiscoveryResponseType,
 } from "../features/discovery/responseTypes";
+import {
+  bindAdaptiveAssessment, discoveryTemplateDescription, projectAdaptiveDiscovery,
+} from "../features/discovery-execution/adaptive/discoveryAdapter";
+import { discoveryOrbReturnTarget } from "../features/orb/orbDiagnosticHandoff";
 import "./DiscoveryExecution.css";
 
 function isAnswered(value) {
@@ -65,11 +69,24 @@ function friendlyError(error, fallback = "No se pudo completar la operación.") 
   return fallback;
 }
 
-export default function DiscoveryExecution() {
+function DiscoveryScope({ Screen }) {
+  const { session, organization, identityStatus, canAccess } = useAuth();
+  const actor = session?.user?.id;
+  const org = organization?.id;
+  if (!actor || !org || identityStatus !== "authorized" || !canAccess("discovery")) {
+    return <Page className="dx-page"><p role="status">Discovery requiere acceso en la organización activa.</p></Page>;
+  }
+  return <Screen key={actor + ":" + org} />;
+}
+
+export default function DiscoveryExecution() { return <DiscoveryScope Screen={DiscoveryHomeScreen} />; }
+function DiscoveryHomeScreen() {
   const { profile, user, canManageUsers } = useAuth();
   const organizationId = profile?.organization_id;
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const returnToOrb = discoveryOrbReturnTarget(location.state, { organizationId, userId: user?.id });
   const [data, setData] = useState({ templates: [], clients: [], assessments: [], divisions: [] });
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
@@ -133,7 +150,7 @@ export default function DiscoveryExecution() {
     setStarting(true);
     try {
       const assessment = await createAssessment({ organizationId, template, client, userId: user.id });
-      navigate(`/discovery/evaluaciones/${assessment.id}`);
+      navigate(`/discovery/evaluaciones/${assessment.id}`, { state: location.state });
     } catch (reason) {
       setError(friendlyError(reason, "No se pudo iniciar la evaluación."));
     } finally {
@@ -175,17 +192,17 @@ export default function DiscoveryExecution() {
   return <Page className="dx-page">
     <header className="dx-hero">
       <div><span className="dx-eyebrow">Discovery</span><h1>{view === "history" ? "Historial de diagnósticos" : view === "catalog" ? "Diagnósticos disponibles" : "Diagnósticos"}</h1><p>{view === "home" ? "Comprende la situación actual antes de decidir qué hacer." : "Consulta la evidencia registrada por tu organización."}</p></div>
-      <div className="dx-hero-actions">{view !== "home" && <Link className="dx-button" to="/discovery"><ArrowLeft size={17} /> Volver</Link>}{view === "home" && <button className="dx-button dx-primary" onClick={() => openStart()} disabled={!data.templates.length}><Plus size={17} /> Nuevo diagnóstico</button>}</div>
+      <div className="dx-hero-actions">{returnToOrb.state && <Link className="dx-button" to={returnToOrb.to} state={returnToOrb.state}>Volver a Orb</Link>}{view !== "home" && <Link className="dx-button" to="/discovery"><ArrowLeft size={17} /> Volver</Link>}{view === "home" && <button className="dx-button dx-primary" onClick={() => openStart()} disabled={!data.templates.length}><Plus size={17} /> Nuevo diagnóstico</button>}</div>
     </header>
 
     {error && <div className="dx-alert" role="alert"><CircleAlert size={17} /><span>{error}</span><button aria-label="Cerrar aviso" onClick={() => setError("")}><X size={16} /></button></div>}
 
-    {loading ? <Loading text="Cargando diagnósticos..." /> : view === "history" ? <HistoryView assessments={filteredHistory} filter={historyFilter} setFilter={setHistoryFilter} search={historySearch} setSearch={setHistorySearch} /> : <>
-      {view === "home" && inProgress.length > 0 && <section className="dx-home-section"><SectionHeading title="Continuar" text="Retoma los diagnósticos que dejaste pendientes." /><div className="dx-continue-grid">{inProgress.slice(0, 4).map((assessment) => <ContinueCard key={assessment.id} assessment={assessment} canDelete={canManageUsers} onDelete={setDeleteTarget} />)}</div></section>}
+    {loading ? <Loading text="Cargando diagnósticos..." /> : view === "history" ? <HistoryView handoff={location.state} assessments={filteredHistory} filter={historyFilter} setFilter={setHistoryFilter} search={historySearch} setSearch={setHistorySearch} /> : <>
+      {view === "home" && inProgress.length > 0 && <section className="dx-home-section"><SectionHeading title="Continuar" text="Retoma los diagnósticos que dejaste pendientes." /><div className="dx-continue-grid">{inProgress.slice(0, 4).map((assessment) => <ContinueCard key={assessment.id} assessment={assessment} canDelete={canManageUsers} onDelete={setDeleteTarget} handoff={location.state} />)}</div></section>}
 
       <section className="dx-home-section"><div className="dx-section-bar"><SectionHeading title="Diagnósticos" text="Selecciona un diagnóstico para comenzar." />{view === "home" && data.templates.length > 6 && <Link to="/discovery?view=catalog">Ver todos <ChevronRight size={15} /></Link>}</div><div className="dx-template-grid">{visibleTemplates.map((template) => <TemplateCard key={template.id} template={template} onStart={() => openStart(template.id)} />)}{!data.templates.length && <Empty title="No hay diagnósticos publicados" text="Cuando exista un diagnóstico disponible aparecerá aquí." />}</div></section>
 
-      {view === "home" && <section className="dx-home-section"><div className="dx-section-bar"><SectionHeading title="Actividad reciente" text="Consulta los últimos diagnósticos de tu organización." />{data.assessments.length > 0 && <Link to="/discovery?view=history">Ver historial <ChevronRight size={15} /></Link>}</div><div className="dx-recent-list">{data.assessments.slice(0, 5).map((assessment) => <RecentActivityRow key={assessment.id} assessment={assessment} />)}{!data.assessments.length && <Empty title="Aún no hay actividad" text="Los diagnósticos iniciados aparecerán aquí." compact />}</div></section>}
+      {view === "home" && <section className="dx-home-section"><div className="dx-section-bar"><SectionHeading title="Actividad reciente" text="Consulta los últimos diagnósticos de tu organización." />{data.assessments.length > 0 && <Link to="/discovery?view=history" state={location.state}>Ver historial <ChevronRight size={15} /></Link>}</div><div className="dx-recent-list">{data.assessments.slice(0, 5).map((assessment) => <RecentActivityRow key={assessment.id} assessment={assessment} handoff={location.state} />)}{!data.assessments.length && <Empty title="Aún no hay actividad" text="Los diagnósticos iniciados aparecerán aquí." compact />}</div></section>}
 
       {view === "home" && canManageUsers && <div className="dx-admin-link"><Link to="/discovery/builder"><PencilRuler size={16} /> Administrar diagnósticos</Link></div>}
     </>}
@@ -195,10 +212,13 @@ export default function DiscoveryExecution() {
   </Page>;
 }
 
-export function DiscoveryRunner() {
+export function DiscoveryRunner() { return <DiscoveryScope Screen={AssessmentScreen} />; }
+function AssessmentScreen() {
   const { assessmentId } = useParams();
-  const { user, canManageUsers } = useAuth();
+  const { profile, user, canManageUsers } = useAuth();
+  const organizationId = profile?.organization_id;
   const navigate = useNavigate();
+  const location = useLocation();
   const [assessment, setAssessment] = useState(null);
   const [answers, setAnswers] = useState({});
   const [persistedAnswers, setPersistedAnswers] = useState({});
@@ -215,6 +235,12 @@ export function DiscoveryRunner() {
   const savedValuesRef = useRef({});
   const queuesRef = useRef({});
   const failedSavesRef = useRef(new Set());
+  const adaptiveBinding = useMemo(() => bindAdaptiveAssessment(assessment), [assessment]);
+  const adaptiveView = useMemo(
+    () => adaptiveBinding && !adaptiveBinding.error
+      ? projectAdaptiveDiscovery(adaptiveBinding, answers) : null,
+    [adaptiveBinding, answers],
+  );
 
   function markQuestionSaveFailed(questionId, failed) {
     const next = new Set(failedSavesRef.current);
@@ -229,21 +255,27 @@ export function DiscoveryRunner() {
     setLoading(true);
     try {
       const next = await getAssessment(assessmentId);
+      if (!organizationId || next.organization_id !== organizationId) {
+        throw new Error("La evaluación no está disponible en la organización activa.");
+      }
       if (next.status === "completed") {
-        navigate(`/discovery/evaluaciones/${assessmentId}/resultado`, { replace: true });
+        navigate(`/discovery/evaluaciones/${assessmentId}/resultado`, { replace: true, state: location.state });
         return;
       }
       const responseMap = Object.fromEntries(next.discovery_responses.map((item) => [item.discovery_question_id, item]));
       const valueMap = Object.fromEntries(next.discovery_responses.map((item) => [item.discovery_question_id, item.response_value]));
       responsesRef.current = responseMap;
       savedValuesRef.current = valueMap;
-      setAnswers(valueMap);
+      const binding = bindAdaptiveAssessment(next);
+      const draft = binding && !binding.error ? projectAdaptiveDiscovery(binding, valueMap) : null;
+      setAnswers(draft?.values ?? valueMap);
       setPersistedAnswers(valueMap);
       failedSavesRef.current = new Set();
       setSaveErrors(0);
       setAssessment(next);
-      const sections = next.discovery_templates.discovery_sections;
-      const firstIncomplete = sections.findIndex((section) => section.discovery_questions.some((question) => questionIsRequiredAndIncomplete(question, valueMap)));
+      const sections = draft?.sections ?? next.discovery_templates.discovery_sections;
+      const visibleValues = draft?.values ?? valueMap;
+      const firstIncomplete = sections.findIndex((section) => section.discovery_questions.some((question) => questionIsRequiredAndIncomplete(question, visibleValues)));
       setSectionIndex(firstIncomplete >= 0 ? firstIncomplete : 0);
       setError("");
     } catch (reason) {
@@ -251,7 +283,7 @@ export function DiscoveryRunner() {
     } finally {
       setLoading(false);
     }
-  }, [assessmentId, navigate]);
+  }, [assessmentId, location.state, navigate, organizationId]);
 
   useEffect(() => {
     // Data loading is the external synchronization performed by this effect.
@@ -304,8 +336,20 @@ export function DiscoveryRunner() {
   }
 
   function changeAnswer(question, value) {
-    setAnswers((current) => ({ ...current, [question.id]: value }));
+    if (!adaptiveView) {
+      setAnswers((current) => ({ ...current, [question.id]: value }));
+      void enqueueSave(question, value).catch(() => undefined);
+      return;
+    }
+    const next = projectAdaptiveDiscovery(adaptiveBinding, { ...answers, [question.id]: value });
+    if (!Object.hasOwn(next.values, question.id)) return;
+    setAnswers(next.values);
     void enqueueSave(question, value).catch(() => undefined);
+    for (const native of allQuestions(assessment.discovery_templates)) {
+      if (!Object.hasOwn(next.values, native.id) && (
+        Object.hasOwn(answers, native.id) || Object.hasOwn(savedValuesRef.current, native.id)
+      )) void enqueueSave(native, undefined).catch(() => undefined);
+    }
   }
 
   async function flushQuestions(questions) {
@@ -319,45 +363,56 @@ export function DiscoveryRunner() {
   }
 
   async function continueSection() {
-    const section = assessment.discovery_templates.discovery_sections[sectionIndex];
     const invalidRequired = section.discovery_questions.find((question) => question.required && questionConfigurationError(question));
     if (invalidRequired) return setError(`No se puede continuar: “${invalidRequired.prompt}” tiene una configuración inválida.`);
     const missing = section.discovery_questions.filter((question) => question.required && !isAnswered(answers[question.id]));
     if (missing.length) return setError("Completa las preguntas obligatorias antes de continuar.");
     try {
       await flushQuestions(section.discovery_questions);
-      if (sectionIndex === assessment.discovery_templates.discovery_sections.length - 1) setReviewing(true);
-      else setSectionIndex((index) => index + 1);
+      if (visibleSectionIndex === sections.length - 1) setReviewing(true);
+      else setSectionIndex(visibleSectionIndex + 1);
     } catch { /* The save operation already reports the error. */ }
   }
 
   async function finish() {
-    const questions = allQuestions(assessment.discovery_templates);
     const invalidRequired = questions.find((question) => question.required && questionConfigurationError(question));
     if (invalidRequired) return setError(`No se puede finalizar: “${invalidRequired.prompt}” tiene una configuración inválida.`);
     const missing = questions.filter((question) => question.required && !isAnswered(answers[question.id]));
     if (missing.length) return setError("Aún faltan preguntas obligatorias.");
     setFinalizing(true);
     try {
-      await flushQuestions(questions);
+      const nativeQuestions = allQuestions(assessment.discovery_templates);
+      await flushQuestions(nativeQuestions);
       const canonicalAssessment = await getAssessment(assessmentId);
-      if (!assessmentStructureMatches(assessment, canonicalAssessment)) {
+      if (canonicalAssessment.organization_id !== organizationId ||
+        canonicalAssessment.client_id !== assessment.client_id) {
+        throw new Error("Cambió el ámbito de la evaluación. Abre Discovery desde la organización activa.");
+      }
+      const canonicalBinding = bindAdaptiveAssessment(canonicalAssessment);
+      const canonicalAnswers = Object.fromEntries(canonicalAssessment.discovery_responses
+        .map((item) => [item.discovery_question_id, item.response_value]));
+      const sameDiagnostic = !canonicalBinding?.error &&
+        canonicalBinding?.sector === adaptiveBinding?.sector;
+      const reviewedResponsesMatch = !adaptiveView ||
+        nativeQuestions.every(({ id }) => Object.is(answers[id], canonicalAnswers[id]));
+      if (!assessmentStructureMatches(assessment, canonicalAssessment) ||
+        !sameDiagnostic || !reviewedResponsesMatch) {
         const responseMap = Object.fromEntries(canonicalAssessment.discovery_responses
           .map((item) => [item.discovery_question_id, item]));
-        const valueMap = Object.fromEntries(canonicalAssessment.discovery_responses
-          .map((item) => [item.discovery_question_id, item.response_value]));
+        const valueMap = canonicalAnswers;
         responsesRef.current = responseMap;
         savedValuesRef.current = valueMap;
         setAssessment(canonicalAssessment);
-        setAnswers(valueMap);
+        setAnswers(canonicalBinding?.sector
+          ? projectAdaptiveDiscovery(canonicalBinding, valueMap).values : valueMap);
         setPersistedAnswers(valueMap);
         setReviewing(false);
         setSectionIndex(0);
-        setError("La estructura de este Discovery cambió. La evaluación se actualizó; revisa las preguntas antes de finalizar.");
+        setError("La estructura o las respuestas de Discovery cambiaron. Revisa la evaluación actualizada antes de finalizar.");
         return;
       }
       await finalizeAssessment(assessmentId);
-      navigate(`/discovery/evaluaciones/${assessmentId}/resultado`, { replace: true });
+      navigate(`/discovery/evaluaciones/${assessmentId}/resultado`, { replace: true, state: location.state });
     } catch (reason) {
       console.error("[Discovery] Finalization failed", safeDiscoveryErrorDiagnostic(reason));
       setError(friendlyError(reason, "No se pudo finalizar el Discovery."));
@@ -381,14 +436,21 @@ export function DiscoveryRunner() {
   }
 
   if (loading) return <Page className="dx-page"><Loading text="Preparando Discovery..." /></Page>;
-  if (!assessment) return <Page className="dx-page"><ErrorState text={error} /></Page>;
+  if (!assessment || assessment.id !== assessmentId || assessment.organization_id !== organizationId) {
+    return <Page className="dx-page"><ErrorState text={error || "La evaluación no está disponible."} /></Page>;
+  }
+  if (adaptiveBinding?.error) return <Page className="dx-page"><ErrorState text={adaptiveBinding.error} /></Page>;
 
   const template = assessment.discovery_templates;
-  const sections = template.discovery_sections;
-  const section = sections[sectionIndex];
-  const questions = allQuestions(template);
-  const answeredCount = questions.filter((question) => isAnswered(persistedAnswers[question.id])).length;
-  const completedSections = sections.filter((item) => item.discovery_questions.every((question) => !questionIsRequiredAndIncomplete(question, persistedAnswers))).length;
+  const sections = adaptiveView?.sections ?? template.discovery_sections;
+  const visibleSectionIndex = Math.min(sectionIndex, sections.length - 1);
+  const section = sections[visibleSectionIndex];
+  if (!section) return <Page className="dx-page"><ErrorState text="La plantilla no tiene preguntas disponibles." /></Page>;
+  const questions = sections.flatMap((item) => item.discovery_questions);
+  const validPersisted = adaptiveView
+    ? projectAdaptiveDiscovery(adaptiveBinding, persistedAnswers).values : persistedAnswers;
+  const answeredCount = questions.filter((question) => isAnswered(validPersisted[question.id])).length;
+  const completedSections = sections.filter((item) => item.discovery_questions.every((question) => !questionIsRequiredAndIncomplete(question, validPersisted))).length;
   const percentage = questions.length ? Math.round(answeredCount / questions.length * 100) : 0;
   const saveStatus = saving > 0 ? "saving" : saveErrors > 0 ? "error" : "saved";
 
@@ -401,7 +463,7 @@ export function DiscoveryRunner() {
       <div className="dx-runner-intro">
         <span className="dx-eyebrow">{assessment.clients?.company_name}</span>
         <h1>{template.name}</h1>
-        <p>{template.description}</p>
+        <p>{discoveryTemplateDescription(template)}</p>
         <div className="dx-progress"><div><span>Progreso</span><b>{percentage}%</b></div><i><span style={{ width: `${percentage}%` }} /></i></div>
       </div>
 
@@ -416,14 +478,15 @@ export function DiscoveryRunner() {
         onBack={() => setReviewing(false)}
         onFinish={finish}
         finalizing={finalizing}
+        adaptiveReport={adaptiveView?.report}
       /> : <>
-        <div className="dx-section-heading"><div><span>Sección {sectionIndex + 1} de {sections.length}</span><h2>{section.title}</h2><p>{section.description}</p></div><b>{section.discovery_questions.length} preguntas</b></div>
+        <div className="dx-section-heading"><div><span>Sección {visibleSectionIndex + 1} de {sections.length}</span><h2>{section.title}</h2><p>{section.description}</p></div><b>{section.discovery_questions.length} preguntas</b></div>
         <div className="dx-question-list">
           {section.discovery_questions.map((question, index) => <QuestionField key={question.id} question={question} index={index} value={answers[question.id]} onChange={(value) => changeAnswer(question, value)} />)}
         </div>
         <div className="dx-runner-nav">
-          <button className="dx-button" disabled={sectionIndex === 0} onClick={() => setSectionIndex((index) => index - 1)}><ArrowLeft size={17} /> Anterior</button>
-          <button className="dx-button dx-primary" onClick={continueSection}>{sectionIndex === sections.length - 1 ? "Revisar" : "Continuar"}<ArrowRight size={17} /></button>
+          <button className="dx-button" disabled={visibleSectionIndex === 0} onClick={() => setSectionIndex(visibleSectionIndex - 1)}><ArrowLeft size={17} /> Anterior</button>
+          <button className="dx-button dx-primary" onClick={continueSection}>{visibleSectionIndex === sections.length - 1 ? "Revisar" : "Continuar"}<ArrowRight size={17} /></button>
         </div>
       </>}
     </main>
@@ -431,8 +494,13 @@ export function DiscoveryRunner() {
   </div>;
 }
 
-export function DiscoveryResult() {
+export function DiscoveryResult() { return <DiscoveryScope Screen={AssessmentResultScreen} />; }
+function AssessmentResultScreen() {
   const { assessmentId } = useParams();
+  const { profile, user } = useAuth();
+  const organizationId = profile?.organization_id;
+  const location = useLocation();
+  const returnToOrb = discoveryOrbReturnTarget(location.state, { organizationId, userId: user?.id });
   const [assessment, setAssessment] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -450,13 +518,29 @@ export function DiscoveryResult() {
   }, [assessmentId]);
 
   if (loading) return <Page className="dx-page"><Loading text="Preparando resultado..." /></Page>;
-  if (!assessment) return <Page className="dx-page"><ErrorState text={error} /></Page>;
+  if (!assessment || assessment.id !== assessmentId || assessment.organization_id !== organizationId) {
+    return <Page className="dx-page"><ErrorState text={error || "La evaluación no está disponible."} /></Page>;
+  }
+  const binding = bindAdaptiveAssessment(assessment);
+  if (binding && (binding.error || assessment.status !== "completed" ||
+    assessment.diagnosis?.hasScore !== false || assessment.score !== null)) {
+    return <Page className="dx-page"><ErrorState text={binding.error || "El resultado informativo no está disponible."} /></Page>;
+  }
+  const adaptiveResult = binding ? projectAdaptiveDiscovery(binding, Object.fromEntries(
+    assessment.discovery_responses.map((item) => [item.discovery_question_id, item.response_value]),
+  )).report : null;
+  if (adaptiveResult && !adaptiveResult.complete) {
+    return <Page className="dx-page"><ErrorState text="El resultado adaptativo carece de respuestas revisadas." /></Page>;
+  }
 
   const hasScore = assessment.score !== null && assessment.diagnosis?.hasScore !== false;
   const scoreProgress = Math.min(Math.max(Number(assessment.score) || 0, 0), 100);
   const diagnosis = assessment.diagnosis || {};
   return <Page className="dx-page dx-result-page">
-    <Link to="/discovery" className="dx-back"><ArrowLeft size={17} /> Volver a Discovery</Link>
+    <div className="dx-runner-nav">
+      <Link to="/discovery" className="dx-back"><ArrowLeft size={17} /> Volver a Discovery</Link>
+      <Link to={returnToOrb.to} state={returnToOrb.state} className="dx-button">Volver a Orb</Link>
+    </div>
     <section className="dx-result-hero">
       <div className="dx-result-check"><Check size={28} /></div>
       <span className="dx-eyebrow">Discovery completado</span>
@@ -465,6 +549,7 @@ export function DiscoveryResult() {
       {hasScore ? <div className="dx-score-display" style={{ "--dx-score-progress": `${scoreProgress}%` }}><strong>{Math.round(Number(assessment.score))}</strong><span>/ {assessment.max_score}</span><small>Score general</small></div> : <div className="dx-informative-result"><BookOpen size={25} /><div><h2>Información registrada correctamente</h2><p>Este Discovery no contiene preguntas puntuables, por lo que no genera un Score.</p></div></div>}
     </section>
 
+    {adaptiveResult && <AdaptiveFindings report={adaptiveResult} />}
     {hasScore && <>
       <section><SectionHeading title="Categorías evaluadas" text="Resultados calculados por el motor Score sobre el alcance de este Discovery." />
         <div className="dx-category-grid">{assessment.discovery_category_results.map((result) => <article className="dx-category-card" key={result.id}><div><span>{result.score_categories?.name}</span><b>{Math.round(Number(result.percentage))}%</b></div><i><span style={{ width: `${result.percentage}%` }} /></i><small>{statusLabel(result.status)}</small></article>)}</div>
@@ -520,19 +605,19 @@ function TemplateCard({ template, onStart }) {
   return <article className="dx-template-card">
     <div className="dx-template-top"><span className="dx-template-mark"><ClipboardCheck size={19} /></span>{template.divisions?.name && <small><span>División</span>{template.divisions.name}</small>}</div>
     <h3>{template.name}</h3>
-    <p>{template.description || "Diagnóstico estructurado para comprender la situación actual."}</p>
+    <p>{discoveryTemplateDescription(template) || "Diagnóstico estructurado para comprender la situación actual."}</p>
     <div className="dx-template-meta"><span>{template.discovery_sections.length} secciones</span><span>{questions.length} preguntas</span></div>
     <button className="dx-card-action" onClick={onStart}>Iniciar <ArrowRight size={16} /></button>
   </article>;
 }
 
-function ContinueCard({ assessment, canDelete, onDelete }) {
+function ContinueCard({ assessment, canDelete, onDelete, handoff }) {
   const progress = progressFor(assessment);
   return <article className="dx-continue-card">
     <div className="dx-continue-context"><div><small>{assessment.clients ? "Cliente" : "Organización"}</small><strong>{subjectLabel(assessment)}</strong>{assessment.clients?.contact_name && <span>{assessment.clients.contact_name}</span>}</div><div><small>División</small><strong>{assessment.discovery_templates?.divisions?.name || "Organización"}</strong></div></div>
     <div className="dx-continue-diagnostic"><small>Diagnóstico</small><h3>{assessment.discovery_templates?.name || "Diagnóstico"}</h3></div>
     <div className="dx-mini-progress"><i><span style={{ width: `${progress}%` }} /></i><b>{progress}%</b></div>
-    <footer><time>Actualizado {formatDate(assessment.updated_at)}</time><div className="dx-card-actions"><Link to={`/discovery/evaluaciones/${assessment.id}`}>Continuar <ChevronRight size={15} /></Link>{canDelete && <button type="button" aria-label={`Eliminar ${assessment.discovery_templates?.name || "diagnóstico"}`} title="Eliminar diagnóstico" onClick={() => onDelete(assessment)}><MoreHorizontal size={17} /></button>}</div></footer>
+    <footer><time>Actualizado {formatDate(assessment.updated_at)}</time><div className="dx-card-actions"><Link to={`/discovery/evaluaciones/${assessment.id}`} state={handoff}>Continuar <ChevronRight size={15} /></Link>{canDelete && <button type="button" aria-label={`Eliminar ${assessment.discovery_templates?.name || "diagnóstico"}`} title="Eliminar diagnóstico" onClick={() => onDelete(assessment)}><MoreHorizontal size={17} /></button>}</div></footer>
   </article>;
 }
 
@@ -550,7 +635,7 @@ function DiscoveryDeleteModal({ assessment, deleting, onClose, onConfirm }) {
   </section></div>;
 }
 
-function RecentActivityRow({ assessment }) {
+function RecentActivityRow({ assessment, handoff }) {
   const completed = assessment.status === "completed";
   const result = completed
     ? (assessment.score === null ? "Informativo" : `${Math.round(Number(assessment.score))} / ${assessment.max_score}`)
@@ -560,11 +645,11 @@ function RecentActivityRow({ assessment }) {
     <div className="dx-recent-context"><small>{assessment.clients ? "Cliente" : "Organización"}</small><strong>{subjectLabel(assessment)}</strong><span>{assessment.clients?.contact_name || assessment.discovery_templates?.divisions?.name || "Organización"}</span></div>
     <div className="dx-recent-diagnostic"><small>Diagnóstico</small><strong>{assessment.discovery_templates?.name || "Diagnóstico"}</strong><span>{assessment.discovery_templates?.divisions?.name || "Organización"}</span></div>
     <div className="dx-recent-result"><span className={`dx-status ${completed ? "completed" : "progress"}`}>{completed ? "Completado" : "En progreso"}</span><strong>{result}</strong><time>{formatDate(completed ? assessment.completed_at : assessment.updated_at)}</time></div>
-    <Link className="dx-row-action" aria-label={`${completed ? "Ver resultado" : "Continuar"} de ${assessment.discovery_templates?.name || "diagnóstico"}`} to={destination}>{completed ? "Ver resultado" : "Continuar"} <ChevronRight size={15} /></Link>
+    <Link className="dx-row-action" aria-label={`${completed ? "Ver resultado" : "Continuar"} de ${assessment.discovery_templates?.name || "diagnóstico"}`} to={destination} state={handoff}>{completed ? "Ver resultado" : "Continuar"} <ChevronRight size={15} /></Link>
   </article>;
 }
 
-function HistoryRow({ assessment }) {
+function HistoryRow({ assessment, handoff }) {
   const completed = assessment.status === "completed";
   const progress = progressFor(assessment);
   return <article className="dx-history-row">
@@ -573,7 +658,7 @@ function HistoryRow({ assessment }) {
     <div data-label="Estado"><span className={`dx-status ${completed ? "completed" : "progress"}`}>{completed ? "Completado" : "En progreso"}</span></div>
     <div data-label={completed ? "Score" : "Progreso"}>{completed ? <strong>{assessment.score === null ? "Informativo" : `${Math.round(Number(assessment.score))} / ${assessment.max_score}`}</strong> : <div className="dx-mini-progress"><i><span style={{ width: `${progress}%` }} /></i><b>{progress}%</b></div>}</div>
     <div data-label="Fecha"><span>{formatDate(completed ? assessment.completed_at : assessment.updated_at)}</span></div>
-    <div><Link className="dx-row-action" to={completed ? `/discovery/evaluaciones/${assessment.id}/resultado` : `/discovery/evaluaciones/${assessment.id}`}>{completed ? "Ver resultado" : "Continuar"}<ChevronRight size={15} /></Link></div>
+    <div><Link className="dx-row-action" to={completed ? `/discovery/evaluaciones/${assessment.id}/resultado` : `/discovery/evaluaciones/${assessment.id}`} state={handoff}>{completed ? "Ver resultado" : "Continuar"}<ChevronRight size={15} /></Link></div>
   </article>;
 }
 
@@ -625,12 +710,28 @@ function DiagnosticPicker({ templates, selectedId, onSelect }) {
   </fieldset>;
 }
 
-function HistoryView({ assessments, filter, setFilter, search, setSearch }) {
-  return <section className="dx-history-view"><div className="dx-history-tools"><div className="dx-filter-tabs" role="group" aria-label="Filtrar diagnósticos">{[["all", "Todos"], ["in_progress", "En progreso"], ["completed", "Completados"]].map(([value, label]) => <button className={filter === value ? "active" : ""} key={value} onClick={() => setFilter(value)}>{label}</button>)}</div><label className="dx-search-field"><Search size={16} /><span className="sr-only">Buscar historial</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar diagnóstico, cliente o división" /></label></div><div className="dx-history"><div className="dx-history-head"><span>Contexto</span><span>Diagnóstico</span><span>Estado</span><span>Progreso / Score</span><span>Fecha</span><span /></div>{assessments.map((assessment) => <HistoryRow key={assessment.id} assessment={assessment} />)}{!assessments.length && <Empty title="No hay diagnósticos para mostrar" text="Prueba con otro estado o término de búsqueda." compact />}</div></section>;
+function HistoryView({ assessments, filter, setFilter, search, setSearch, handoff }) {
+  return <section className="dx-history-view"><div className="dx-history-tools"><div className="dx-filter-tabs" role="group" aria-label="Filtrar diagnósticos">{[["all", "Todos"], ["in_progress", "En progreso"], ["completed", "Completados"]].map(([value, label]) => <button className={filter === value ? "active" : ""} key={value} onClick={() => setFilter(value)}>{label}</button>)}</div><label className="dx-search-field"><Search size={16} /><span className="sr-only">Buscar historial</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar diagnóstico, cliente o división" /></label></div><div className="dx-history"><div className="dx-history-head"><span>Contexto</span><span>Diagnóstico</span><span>Estado</span><span>Progreso / Score</span><span>Fecha</span><span /></div>{assessments.map((assessment) => <HistoryRow key={assessment.id} assessment={assessment} handoff={handoff} />)}{!assessments.length && <Empty title="No hay diagnósticos para mostrar" text="Prueba con otro estado o término de búsqueda." compact />}</div></section>;
 }
 
-function Review({ answered, total, completedSections, sectionTotal, requiredMissing, onBack, onFinish, finalizing }) {
-  return <section className="dx-review"><div className="dx-review-icon"><ClipboardCheck size={29} /></div><span className="dx-eyebrow">Revisión final</span><h2>Discovery listo para finalizar</h2><p>Revisa la completitud antes de generar el resultado.</p><div className="dx-review-stats"><div><strong>{answered}/{total}</strong><span>Preguntas contestadas</span></div><div><strong>{completedSections}/{sectionTotal}</strong><span>Secciones completadas</span></div><div><strong>{requiredMissing}</strong><span>Obligatorias pendientes</span></div></div><div className="dx-runner-nav"><button className="dx-button" onClick={onBack}><ArrowLeft size={17} /> Revisar respuestas</button><button className="dx-button dx-primary" disabled={requiredMissing > 0 || finalizing} onClick={onFinish}>{finalizing ? <LoaderCircle className="dx-spin" size={17} /> : <CheckCircle2 size={17} />} Finalizar Discovery</button></div></section>;
+function AdaptiveFindings({ report }) {
+  return <section>
+    <SectionHeading title="Hallazgos exploratorios" text="Evidencia declarada en esta evaluación de Discovery." />
+    <div className="dx-insight-grid">
+      {report.findings.map((item) => <article className="dx-insight-card" key={item.id}>
+        <h3>{item.title}</h3>
+        <p>{item.explanation}</p>
+        {item.evidence.length > 0 && <ul>{item.evidence.map((fact) => <li key={fact.questionId}>
+          <span>{fact.prompt} {fact.answerLabel}</span>
+        </li>)}</ul>}
+        <p>{item.recommendation}</p>
+      </article>)}
+    </div>
+  </section>;
+}
+
+function Review({ answered, total, completedSections, sectionTotal, requiredMissing, onBack, onFinish, finalizing, adaptiveReport }) {
+  return <section className="dx-review"><div className="dx-review-icon"><ClipboardCheck size={29} /></div><span className="dx-eyebrow">Revisión final</span><h2>Discovery listo para finalizar</h2><p>Revisa la completitud antes de generar el resultado.</p><div className="dx-review-stats"><div><strong>{answered}/{total}</strong><span>Preguntas contestadas</span></div><div><strong>{completedSections}/{sectionTotal}</strong><span>Secciones completadas</span></div><div><strong>{requiredMissing}</strong><span>Obligatorias pendientes</span></div></div>{adaptiveReport && <AdaptiveFindings report={adaptiveReport} />}<div className="dx-runner-nav"><button className="dx-button" onClick={onBack}><ArrowLeft size={17} /> Revisar respuestas</button><button className="dx-button dx-primary" disabled={requiredMissing > 0 || finalizing} onClick={onFinish}>{finalizing ? <LoaderCircle className="dx-spin" size={17} /> : <CheckCircle2 size={17} />} Finalizar Discovery</button></div></section>;
 }
 
 function InsightCard({ icon: Icon, title, items = [], empty }) { return <article className="dx-insight-card"><div className="dx-insight-head"><span><Icon size={18} /></span><h3>{title}</h3></div>{items.length ? <ul>{items.map((item) => <li key={item.categoryId || item.name}><span>{item.name}</span>{item.percentage !== undefined && <b>{Math.round(Number(item.percentage))}%</b>}</li>)}</ul> : <p>{empty}</p>}</article>; }

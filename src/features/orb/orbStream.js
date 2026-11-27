@@ -79,9 +79,38 @@ export function reconcileAssistantStart(messages, optimisticId, assistantId) {
 
 export function appendAssistantDelta(messages, assistantId, delta) {
   if (!assistantId || !delta) return messages;
+  return messages.map((message) => {
+    if (message.id !== assistantId) return message;
+    // The first regenerated text replaces the interrupted answer kept on screen.
+    const next = { ...message, content: `${message.content || ""}${delta}` };
+    delete next.staleContent;
+    return next;
+  });
+}
+
+// Retrying keeps the interrupted text visible until new output arrives.
+export function beginAssistantRetry(messages, assistantId) {
   return messages.map((message) =>
     message.id === assistantId
-      ? { ...message, content: `${message.content || ""}${delta}` }
+      ? {
+        ...message,
+        staleContent: message.content || message.staleContent || "",
+        content: "",
+        error_code: null,
+        displayStatus: "streaming",
+      }
+      : message
+  );
+}
+
+// Failed turns are stored without content, so text streamed before a failure
+// only lives in this session. Re-apply it whenever server rows replace state.
+export function preserveInterruptedPartials(messages, partials) {
+  if (!partials?.size) return messages;
+  return messages.map((message) =>
+    message.role === "assistant" && message.displayStatus === "failed" &&
+      !message.content && partials.has(message.id)
+      ? { ...message, content: partials.get(message.id) }
       : message
   );
 }
@@ -95,27 +124,14 @@ export function finishAssistantStream(messages, assistantId) {
 }
 
 export function failAssistantStream(messages, assistantId, errorCode) {
-  return messages.map((message) =>
-    message.id === assistantId
-      ? { ...message, displayStatus: "failed", error_code: errorCode || null }
-      : message
-  );
-}
-
-export function shouldFollowStreamGrowth(isFollowing) {
-  return Boolean(isFollowing);
-}
-
-export function nextFollowState({
-  isFollowing,
-  previousScrollTop,
-  currentScrollTop,
-  upwardTolerance = 2,
-}) {
-  if (currentScrollTop < previousScrollTop - upwardTolerance) return false;
-  return Boolean(isFollowing);
-}
-
-export function reactivateFollow() {
-  return true;
+  return messages.map((message) => {
+    if (message.id !== assistantId) return message;
+    const { staleContent, ...current } = message;
+    return {
+      ...current,
+      content: message.content || staleContent || "",
+      displayStatus: "failed",
+      error_code: errorCode || null,
+    };
+  });
 }

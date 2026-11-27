@@ -25,7 +25,7 @@ test("legacy and modern FormDocument shapes reject unknown settings", () => {
 });
 
 test("pending SQL validator preserves the exact legacy settings branch", async () => {
-  const sql=await readFile(new URL("../../../../supabase/migrations/20260905120000_builder_header_socials_v1.sql",import.meta.url),"utf8");
+  const sql=await readFile(new URL("../../../../docs/source-archive/builder/27d6c85bbdc19184cdc8a2a6cd35b7f38edbce7e/20260905120000_builder_header_socials_v1.sql.source",import.meta.url),"utf8");
   assert.match(sql,/rename to builder_form_document_v1_is_valid_before_visual/);
   assert.match(sql,/if private\.builder_form_document_v1_is_valid_before_visual\(candidate\) then return true/);
   assert.match(sql,/array\['submit_label','success_message','layout','style_preset'/);

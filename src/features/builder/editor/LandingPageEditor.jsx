@@ -1,3 +1,6 @@
+import { useAuth } from "../../../Context/AuthContext";
+import { getPresetScope, presetStorage, presetChanged, subscribePresetChanges } from "./buttonPresetScope.js";
+import { captureButtonPresetStyle, deleteButtonPreset, readButtonPresets, saveButtonPreset, validateButtonPreset } from "./buttonPresetLibrary.js";
 import { registerBuilderMobileModal } from "./builderMobileModal.js";
 import { registerBuilderVisualViewport } from "./builderVisualViewport.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -66,6 +69,12 @@ const newSection = () => ({ id: createBuilderId(), layout: "stack", regions: [{ 
 const saveLabel = (status) => ({ saved: "Guardado", saving: "Guardando…", unsaved: "Sin guardar", conflict: "Conflicto", error: "Error" })[status] || status;
 
 export default function LandingPageEditor({ asset }) {
+  const auth = useAuth();
+  const presetScope = getPresetScope(auth, asset.organization_id);
+  return <LandingEditorForScope key={JSON.stringify([asset.id, presetScope])} asset={asset} presetScope={presetScope}/>;
+}
+
+function LandingEditorForScope({ asset, presetScope }) {
   const navigate = useNavigate();
   const [state, dispatch] = useReducer(landingEditorReducer, null);
   const [status, setStatus] = useState("saved");
@@ -118,8 +127,6 @@ export default function LandingPageEditor({ asset }) {
       if (mobileModalRef.current === scope) mobileModalRef.current = null;
     };
   }, [mobileAddOpen, Boolean(state), asset.id, asset.lifecycle]);
-
-
 
 
 
@@ -372,7 +379,7 @@ export default function LandingPageEditor({ asset }) {
   }
   function cancelMobilePlacement() { setPendingInsert(null); setEditing(null); }
   function insertSavedButton(saved, regionId = selectedRegion?.id) {
-    if (!saved?.style) return;
+    if (!presetScope || !validateButtonPreset(saved)) return;
     const blockId = createBuilderId();
     const targetRegionId = regionId;
     const actions = [{
@@ -406,6 +413,7 @@ export default function LandingPageEditor({ asset }) {
     dispatch({ type:"select", selection:{ kind:"block", id:blockId } });
   }
   function startLibraryDrag(event, item) {
+    if (!presetScope || !validateButtonPreset(item)) { event.preventDefault(); return; }
     libraryDragRef.current = item;
     dragRef.current = { kind:"palette-block", id:"action_group" };
     setDragState({ payload:dragRef.current, target:null });
@@ -512,6 +520,7 @@ export default function LandingPageEditor({ asset }) {
     event.preventDefault();
     if (libraryDragRef.current) {
       const saved = libraryDragRef.current;
+      if (!presetScope || !validateButtonPreset(saved)) { dragEnd(); return; }
       const beforeIds = new Set(state.document.sections.flatMap((section) => section.regions.flatMap((region) => region.blocks.map((block) => block.id))));
       let next = applyLandingDrop(state.document, payload, target, { createPattern });
       const inserted = next.sections.flatMap((section) => section.regions.flatMap((region) => region.blocks)).find((block) => !beforeIds.has(block.id) && block.type === "action_group");
@@ -560,7 +569,7 @@ export default function LandingPageEditor({ asset }) {
           <button type="button" className={!globalStylesOpen ? "is-active" : ""} onClick={() => setGlobalStylesOpen(false)}>＋ Añadir</button>
           <button type="button" className={globalStylesOpen ? "is-active" : ""} onClick={(event) => { mobileReturnFocusRef.current = event.currentTarget; setGlobalStylesOpen(true); setMobileAddOpen(true); }}>Estilos de página</button>
         </div>
-        {globalStylesOpen ? <DesignControls document={state.document} replace={replace} onInsertSavedButton={insertSavedButton} onStartLibraryDrag={startLibraryDrag}/> : <>
+        {globalStylesOpen ? <DesignControls presetScope={presetScope} document={state.document} replace={replace} onInsertSavedButton={insertSavedButton} onStartLibraryDrag={startLibraryDrag}/> : <>
           <span>AÑADIR</span>
           <label className="landing-element-search"><span>Buscar elementos</span><input value={elementSearch} onChange={(event) => setElementSearch(event.target.value)} placeholder="Buscar Heading, Video, FAQ..."/></label>
           <h2>Blocks</h2>
@@ -580,7 +589,7 @@ export default function LandingPageEditor({ asset }) {
             <button type="button" className="orvesen-mobile-add-close" onClick={closeMobileTools} aria-label="Cerrar">×</button>
           </div>
           <div className="orvesen-mobile-add-scroll">
-            {globalStylesOpen ? <DesignControls document={state.document} replace={replace} onInsertSavedButton={insertSavedButton} onStartLibraryDrag={startLibraryDrag}/> : <>
+            {globalStylesOpen ? <DesignControls presetScope={presetScope} document={state.document} replace={replace} onInsertSavedButton={insertSavedButton} onStartLibraryDrag={startLibraryDrag}/> : <>
               <div className="orvesen-mobile-add-heading"><span>AÑADIR</span><h2>Elementos</h2><small>Toca un elemento para insertarlo debajo del bloque seleccionado.</small></div>
               <label className="landing-element-search is-mobile"><span>Buscar elementos</span><input value={elementSearch} onChange={(event) => setElementSearch(event.target.value)} placeholder="Buscar Heading, Video, FAQ..." autoComplete="off"/></label>
               <div className="orvesen-mobile-add-grid">
@@ -602,6 +611,7 @@ export default function LandingPageEditor({ asset }) {
     : <div className="landing-form-preview"><strong>Formulario</strong><span>{form?.name || "Sin formulario asignado"}</span><small>{form ? "Abre este formulario en Builder para diseñarlo." : label}</small></div>;
 }}/>}</div></div><output className="landing-editor-announcement" aria-live="polite">{dragState.target ? "Destino de inserción seleccionado" : validation.valid ? "Documento válido" : `${validation.errors.length} errores de documento`}</output></main>
       {state.selection && selected && !panelOpen && <ContextualStyleToolbar
+        presetScope={presetScope}
         selection={state.selection}
         selected={selected}
         apply={apply}
@@ -812,9 +822,10 @@ function applyViewportBlockStyle({ apply, blockId, preview, changes, group }) {
   if (Object.keys(responsive).length) apply({ type:"update_block_responsive", block_id:blockId, breakpoint:preview, changes:responsive }, `${group}-${preview}`, 600);
 }
 
-function ContextualStyleToolbar({ selection, selected, apply, forms = [], pages = [], sections = [], preview = "desktop", onSaveForm, buttonDefaults = {}, onMore, onDuplicate, onDelete, onMoveUp, onMoveDown, onSelectSection, onClose, position = "top", onTogglePosition }) {
+function ContextualStyleToolbar({ presetScope, selection, selected, apply, forms = [], pages = [], sections = [], preview = "desktop", onSaveForm, buttonDefaults = {}, onMore, onDuplicate, onDelete, onMoveUp, onMoveDown, onSelectSection, onClose, position = "top", onTogglePosition }) {
   const [openMenu, setOpenMenu] = useState(null);
   const [actionIndex, setActionIndex] = useState(0);
+  const [presetFeedback,setPresetFeedback]=useState(null);
   if (!selection || !selected) return null;
 
   const spacingOptions = [["none","0"],["xs","8"],["sm","16"],["md","24"],["lg","40"],["xl","64"]];
@@ -1023,12 +1034,15 @@ function ContextualStyleToolbar({ selection, selected, apply, forms = [], pages 
     };
     const saveCurrent = () => {
       if (!active) return;
-      const name = window.prompt("Nombre para guardar este botón:", active.label || "Mi botón");
-      if (!name?.trim()) return;
-      let library=[]; try { library=JSON.parse(localStorage.getItem("orvesen.builder.buttonStyles.v1") || "[]"); } catch { /* Ignore malformed user-local presets. */ }
-      const item={ id:createBuilderId(), name:name.trim(), style:{...buttonDefaults, ...active} };
-      localStorage.setItem("orvesen.builder.buttonStyles.v1", JSON.stringify([item,...library].slice(0,40)));
-      window.dispatchEvent(new Event("orvesen-button-library-updated"));
+      const capture = captureButtonPresetStyle({ action:active, buttonDefaults });
+      if (!capture.ok) { setPresetFeedback(capture); return; }
+      const result = saveButtonPreset({
+        storage:() => presetStorage(presetScope), name:window.prompt("Nombre para guardar este botón:",active.label || "Mi botón"),
+        style:capture.style, createId:createBuilderId,
+        confirmReplace:(oldest) => window.confirm(`La biblioteca contiene 40 diseños. ¿Reemplazar «${oldest.name}»?`),
+        notify:() => presetChanged(presetScope),
+      });
+      setPresetFeedback(result.cancelled ? null : result);
     };
     return <div className={`landing-quick-toolbar landing-button-context landing-element-toolbar-v3 is-${position}`} data-controls={declaredControls.join(" ")} role="toolbar" aria-label="Editar botón" onClick={(event)=>event.stopPropagation()}>
       <span className="landing-quick-kind">Botones</span>
@@ -1036,7 +1050,8 @@ function ContextualStyleToolbar({ selection, selected, apply, forms = [], pages 
       {layoutControls}
       {actions.length > 1 && <QuickPopover id="which" openMenu={openMenu} setOpenMenu={setOpenMenu} label="Botón" trigger={<span>{active?.label || "Botón"}</span>}><div className="landing-option-list">{actions.map((item,index)=><button key={index} type="button" className={safeIndex===index?"is-active":""} onClick={()=>{setActionIndex(index);setOpenMenu(null)}}>{item.label}</button>)}</div></QuickPopover>}
       <QuickPopover id="button-design" openMenu={openMenu} setOpenMenu={setOpenMenu} label="Diseño" trigger={<span>Diseño</span>}><div className="landing-button-direct-panel"><span>Estilo</span><div className="landing-button-direct-grid">{[["primary","Sólido"],["outline","Outline"],["ghost","Minimal"],["gradient","Gradient"],["glass","Glass"],["soft","Soft"],["elevated","Elevated"]].map(([id,label])=><button key={id} type="button" className={(active?.variant||"primary")===id?"is-active":""} onClick={()=>updateAction({variant:id})}>{label}</button>)}</div></div></QuickPopover>
-      <button type="button" onClick={saveCurrent}>Guardar</button>
+      <button type="button" disabled={!presetScope} onClick={saveCurrent}>Guardar</button>
+      {presetFeedback && <span role={presetFeedback.ok ? "status" : "alert"}>{presetFeedback.message || "Preset guardado."}</span>}
       {hasGroup && <button type="button" className="landing-group-switch" onClick={onSelectSection}>Grupo</button>}
       <QuickPopover id="more" openMenu={openMenu} setOpenMenu={setOpenMenu} trigger={<span>•••</span>}><div className="landing-option-list"><button type="button" onClick={onMore}>Opciones avanzadas</button><button type="button" onClick={resetGlobal}>Restablecer</button><button type="button" onClick={onDuplicate}>Duplicar bloque</button><button type="button" className="is-danger" onClick={onDelete}>Eliminar bloque</button></div></QuickPopover>
       <button type="button" className="landing-quick-icon is-danger" onClick={onDelete} title="Eliminar botones" aria-label="Eliminar botones"><Trash2 size={15}/></button>
@@ -1085,16 +1100,26 @@ function PatternPreview({ type }) {
   return <span className="landing-pattern-preview" data-preview={type} aria-hidden="true"><i/><b>{Array.from({ length: count }, (_, index) => <em key={index}/>)}</b></span>;
 }
 
-function DesignControls({ document, replace, onInsertSavedButton, onStartLibraryDrag }) {
+function DesignControls({ presetScope, document, replace, onInsertSavedButton, onStartLibraryDrag }) {
   const design=document.settings.design_system;
   const [tab,setTab]=useState("typography");
   const [fontSearch,setFontSearch]=useState("");
   const [typographyPicker,setTypographyPicker]=useState(null);
   const [savedButtons,setSavedButtons]=useState([]);
+  const [libraryFeedback,setLibraryFeedback]=useState(null);
   useEffect(()=>{
-    const load=()=>{try{setSavedButtons(JSON.parse(localStorage.getItem("orvesen.builder.buttonStyles.v1")||"[]"))}catch{setSavedButtons([])}};
-    load(); window.addEventListener("orvesen-button-library-updated",load); return()=>window.removeEventListener("orvesen-button-library-updated",load);
-  },[]);
+    const load=()=>{
+      const result=readButtonPresets({ storage:() => presetStorage(presetScope) });
+      setSavedButtons(result.ok ? result.presets : []);
+      setLibraryFeedback(result.ok ? null : { kind:"error", message:result.message });
+    };
+    if (!presetScope) {
+      setLibraryFeedback({kind:"error",message:"Selecciona una organización autorizada para utilizar tu biblioteca."});
+      return;
+    }
+    load();
+    return subscribePresetChanges(presetScope, load);
+  },[presetScope]);
   const update=(category,key,value)=>{const next=structuredClone(document);next.settings.design_system[category][key]=value;replace(next,`design-${category}-${key}`,600)};
   const fonts=[
     ["Inter","Inter, system-ui, sans-serif"],["Arial","Arial, Helvetica, sans-serif"],["Helvetica","Helvetica, Arial, sans-serif"],
@@ -1102,9 +1127,17 @@ function DesignControls({ document, replace, onInsertSavedButton, onStartLibrary
     ["Trebuchet","Trebuchet MS, Arial, sans-serif"],["Verdana","Verdana, Geneva, sans-serif"],["Tahoma","Tahoma, Arial, sans-serif"],
     ["Courier","Courier New, monospace"],["Impact","Impact, Haettenschweiler, sans-serif"],["Palatino","Palatino Linotype, Book Antiqua, serif"]
   ].filter(([name])=>name.toLowerCase().includes(fontSearch.toLowerCase()));
-  const removeSaved=(id)=>{const next=savedButtons.filter(x=>x.id!==id);setSavedButtons(next);localStorage.setItem("orvesen.builder.buttonStyles.v1",JSON.stringify(next))};
+  const removeSaved=(id)=>{
+    const result=deleteButtonPreset({ storage:() => presetStorage(presetScope), id, notify:() => presetChanged(presetScope) });
+    if(result.ok)setSavedButtons(result.presets);
+    setLibraryFeedback({
+      kind:result.ok ? (result.code === "notification_failed" ? "warning" : "success") : "error",
+      message:result.ok && result.code !== "notification_failed" ? "Preset eliminado de la biblioteca." : result.message,
+    });
+  };
 
   return <div className="landing-global-styles landing-global-v3">
+    {libraryFeedback && <p role={libraryFeedback.kind === "error" ? "alert" : "status"}>{libraryFeedback.message}</p>}
     <header className="landing-global-header"><span>ESTILOS DE PÁGINA</span><strong>Diseña toda la página</strong><p>Define la apariencia general de la página. Al seleccionar un elemento puedes personalizarlo.</p></header>
     <nav className="landing-global-nav">
       {[["typography","Tipografía"],["colors","Colores"],["buttons","Botones"],["layout","Diseño"],["library","Biblioteca"]].map(([id,label])=><button key={id} type="button" className={tab===id?"is-active":""} onClick={()=>setTab(id)}>{label}</button>)}
