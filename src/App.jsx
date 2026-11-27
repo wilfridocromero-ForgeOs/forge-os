@@ -26,6 +26,7 @@ import Brain from "./app/Brain";
 import ScoreBuilder from "./app/ScoreBuilder";
 import BusinessScore from "./app/BusinessScore";
 import { useAuth } from "./Context/AuthContext";
+import { isAuthorizedBusiness } from "./features/organization-onboarding/businessExperience";
 
 const Orb = lazy(() => import("./app/Orb"));
 const BuilderHub = lazy(() => import("./app/BuilderHub"));
@@ -61,24 +62,24 @@ export default function App() {
 
         <Route
           path="/clientes"
-          element={<Clients />}
+          element={<CapabilityRoute moduleKey="clients"><Clients /></CapabilityRoute>}
         />
 
-        <Route path="/clientes/:id" element={<ClientProfile />} />
+        <Route path="/clientes/:id" element={<CapabilityRoute moduleKey="clients"><ClientProfile /></CapabilityRoute>} />
 
         <Route
           path="/discovery"
-          element={<DiscoveryExecution />}
+          element={<CapabilityRoute moduleKey="discovery"><DiscoveryExecution /></CapabilityRoute>}
         />
 
         <Route path="/discovery/builder" element={<CapabilityRoute capability={CAPABILITIES.accessBuilderHub}><DiscoveryBuilder /></CapabilityRoute>} />
 
         <Route
           path="/proyectos"
-          element={<Projects />}
+          element={<CapabilityRoute moduleKey="projects"><Projects /></CapabilityRoute>}
         />
 
-        <Route path="/proyectos/:projectId" element={<ProjectPage />} />
+        <Route path="/proyectos/:projectId" element={<CapabilityRoute moduleKey="projects"><ProjectPage /></CapabilityRoute>} />
 
         <Route
           path="/orvesen-score"
@@ -138,11 +139,13 @@ function BuilderRouteLoading() {
 }
 
 function InternalOnly({ children }) {
-  const { isInternalOrganization } = useAuth();
-  return isInternalOrganization ? children : <Navigate to="/business-score" replace />;
+  const auth = useAuth();
+  if (auth.isInternalOrganization) return children;
+  return <Navigate to={isAuthorizedBusiness(auth) ? "/business-score" : "/"} replace />;
 }
 
 function BusinessOnly({ children }) {
-  const { isInternalOrganization } = useAuth();
-  return isInternalOrganization ? <Navigate to="/orvesen-score" replace /> : children;
+  const auth = useAuth();
+  if (isAuthorizedBusiness(auth)) return children;
+  return <Navigate to={auth.isInternalOrganization ? "/orvesen-score" : "/"} replace />;
 }

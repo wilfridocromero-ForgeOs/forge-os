@@ -1,7 +1,7 @@
 import { NavLink, useLocation } from "react-router-dom";
 import { PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { useAuth } from "../../Context/AuthContext";
-import { navigationGroups } from "../../config/navigation";
+import { navigationForWorkspace } from "../../config/navigation";
 import Logo from "../display/Logo";
 import { buildOrbDestination } from "../../features/orb/orbSurfaceContext";
 
@@ -12,7 +12,8 @@ export default function Sidebar({
   collapsible = false,
   onCollapsedChange,
 }) {
-  const { displayName, initial, displayTitle, canAccess, hasCapability, isInternalOrganization } = useAuth();
+  const auth = useAuth();
+  const { displayName, initial, displayTitle } = auth;
   const location = useLocation();
 
   return (
@@ -95,6 +96,8 @@ export default function Sidebar({
             </button>}
 
             <button
+              type="button"
+              aria-label="Cerrar menú de navegación"
               onClick={() => setSidebarOpen(false)}
               className="
                 rounded-xl
@@ -115,23 +118,21 @@ export default function Sidebar({
 
         <div className={`${collapsed ? "lg:px-2" : ""} mt-10 flex-1 overflow-y-auto px-5`}>
 
-          {navigationGroups.map((section) => (
-            <div
+          {navigationForWorkspace(auth).map((section) => {
+            const Group = section.secondary ? "details" : "div";
+            const Heading = section.secondary ? "summary" : "p";
+            return (
+            <Group
               key={section.title}
               className="mb-10"
             >
-              <p className={`${collapsed ? "lg:hidden" : ""} mb-4 px-3 text-xs tracking-[0.30em] text-zinc-500`}>
+              <Heading className={`${collapsed && !section.secondary ? "lg:hidden" : ""} ${section.secondary ? "cursor-pointer py-3" : ""} mb-4 px-3 text-xs tracking-[0.20em] text-zinc-400`}>
                 {section.title}
-              </p>
+              </Heading>
 
               <div className="space-y-2">
 
-                {section.items.filter((item) => {
-                  if (item.organization === "internal" && !isInternalOrganization) return false;
-                  if (item.organization === "external" && isInternalOrganization) return false;
-                  if (item.capability && !hasCapability(item.capability)) return false;
-                  return !item.moduleKey || canAccess(item.moduleKey);
-                }).map((item) => {
+                {section.items.map((item) => {
                   const Icon = item.icon;
 
                   return (
@@ -175,8 +176,8 @@ export default function Sidebar({
 
               </div>
 
-            </div>
-          ))}
+            </Group>
+          );})}
 
         </div>
 

@@ -8,6 +8,7 @@ import {
 
 import Page from "../components/ui/Page";
 import { useAuth } from "../Context/AuthContext";
+import { useBusinessExperience } from "../features/organization-onboarding/useBusinessExperience";
 import {
   createAssessment, deleteDiscoveryResponse, deleteInProgressAssessment, finalizeAssessment, getAssessment,
   getExecutionDashboardData, saveDiscoveryResponse,
@@ -23,7 +24,7 @@ import {
   normalizeDiscoveryResponseType,
 } from "../features/discovery/responseTypes";
 import {
-  bindAdaptiveAssessment, discoveryTemplateDescription, projectAdaptiveDiscovery,
+  bindAdaptiveAssessment, discoveryTemplateDescription, prioritizeBarberTemplates, projectAdaptiveDiscovery,
 } from "../features/discovery-execution/adaptive/discoveryAdapter";
 import { discoveryOrbReturnTarget } from "../features/orb/orbDiagnosticHandoff";
 import "./DiscoveryExecution.css";
@@ -82,6 +83,7 @@ function DiscoveryScope({ Screen }) {
 export default function DiscoveryExecution() { return <DiscoveryScope Screen={DiscoveryHomeScreen} />; }
 function DiscoveryHomeScreen() {
   const { profile, user, canManageUsers } = useAuth();
+  const { isBusiness, isBarber } = useBusinessExperience();
   const organizationId = profile?.organization_id;
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -97,6 +99,7 @@ function DiscoveryHomeScreen() {
   const [error, setError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const templates = isBarber ? prioritizeBarberTemplates(data.templates, organizationId) : data.templates;
 
   const load = useCallback(async () => {
     if (!organizationId) return;
@@ -118,10 +121,10 @@ function DiscoveryHomeScreen() {
   }, [load]);
 
   function openStart(templateId = "", divisionId = "", clientId = "") {
-    const template = data.templates.find((item) => item.id === templateId);
+    const template = templates.find((item) => item.id === templateId);
     const resolvedDivision = divisionId || template?.division_id || "";
-    const firstTemplate = template || data.templates.find((item) => !resolvedDivision || item.division_id === resolvedDivision);
-    setSelection({ target: clientId ? "client" : "", divisionId: resolvedDivision, templateId: firstTemplate?.id || "", clientId, lockedClient: Boolean(clientId) });
+    const firstTemplate = template || templates.find((item) => !resolvedDivision || item.division_id === resolvedDivision);
+    setSelection({ target: clientId ? "client" : isBusiness ? "organization" : "", divisionId: resolvedDivision, templateId: firstTemplate?.id || "", clientId, lockedClient: Boolean(clientId) });
     setStartOpen(true);
     setError("");
   }
@@ -180,7 +183,7 @@ function DiscoveryHomeScreen() {
 
   const inProgress = data.assessments.filter((item) => item.status !== "completed");
   const view = searchParams.get("view") || "home";
-  const visibleTemplates = view === "catalog" ? data.templates : data.templates.slice(0, 6);
+  const visibleTemplates = view === "catalog" ? templates : templates.slice(0, 6);
   const filteredHistory = useMemo(() => data.assessments.filter((assessment) => {
     if (historyFilter === "in_progress" && assessment.status === "completed") return false;
     if (historyFilter === "completed" && assessment.status !== "completed") return false;
@@ -191,7 +194,7 @@ function DiscoveryHomeScreen() {
 
   return <Page className="dx-page">
     <header className="dx-hero">
-      <div><span className="dx-eyebrow">Discovery</span><h1>{view === "history" ? "Historial de diagnósticos" : view === "catalog" ? "Diagnósticos disponibles" : "Diagnósticos"}</h1><p>{view === "home" ? "Comprende la situación actual antes de decidir qué hacer." : "Consulta la evidencia registrada por tu organización."}</p></div>
+      <div><span className="dx-eyebrow">Discovery</span><h1>{view === "history" ? "Historial de diagnósticos" : view === "catalog" ? "Diagnósticos disponibles" : isBarber ? "Diagnóstico de tu barbería" : "Diagnósticos"}</h1><p>{view === "home" ? isBarber ? "Revisa cómo llegan tus citas, cómo vuelven tus clientes y qué puedes mejorar en tu operación." : "Comprende la situación actual antes de decidir qué hacer." : "Consulta la evidencia registrada por tu organización."}</p></div>
       <div className="dx-hero-actions">{returnToOrb.state && <Link className="dx-button" to={returnToOrb.to} state={returnToOrb.state}>Volver a Orb</Link>}{view !== "home" && <Link className="dx-button" to="/discovery"><ArrowLeft size={17} /> Volver</Link>}{view === "home" && <button className="dx-button dx-primary" onClick={() => openStart()} disabled={!data.templates.length}><Plus size={17} /> Nuevo diagnóstico</button>}</div>
     </header>
 
@@ -204,10 +207,10 @@ function DiscoveryHomeScreen() {
 
       {view === "home" && <section className="dx-home-section"><div className="dx-section-bar"><SectionHeading title="Actividad reciente" text="Consulta los últimos diagnósticos de tu organización." />{data.assessments.length > 0 && <Link to="/discovery?view=history" state={location.state}>Ver historial <ChevronRight size={15} /></Link>}</div><div className="dx-recent-list">{data.assessments.slice(0, 5).map((assessment) => <RecentActivityRow key={assessment.id} assessment={assessment} handoff={location.state} />)}{!data.assessments.length && <Empty title="Aún no hay actividad" text="Los diagnósticos iniciados aparecerán aquí." compact />}</div></section>}
 
-      {view === "home" && canManageUsers && <div className="dx-admin-link"><Link to="/discovery/builder"><PencilRuler size={16} /> Administrar diagnósticos</Link></div>}
+      {view === "home" && canManageUsers && !isBusiness && <div className="dx-admin-link"><Link to="/discovery/builder"><PencilRuler size={16} /> Administrar diagnósticos</Link></div>}
     </>}
 
-    {startOpen && <StartModal templates={data.templates} clients={data.clients} selection={selection} setSelection={setSelection} onClose={() => setStartOpen(false)} onSubmit={startDiscovery} busy={starting} />}
+    {startOpen && <StartModal templates={templates} clients={data.clients} selection={selection} setSelection={setSelection} onClose={() => setStartOpen(false)} onSubmit={startDiscovery} busy={starting} />}
     {deleteTarget && <DiscoveryDeleteModal assessment={deleteTarget} deleting={deleting} onClose={() => !deleting && setDeleteTarget(null)} onConfirm={removeAssessment} />}
   </Page>;
 }

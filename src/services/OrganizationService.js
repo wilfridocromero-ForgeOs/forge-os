@@ -35,3 +35,8 @@ export async function updateOrganizationName({ organizationId, name, organizatio
   if (error) throw error;
   return data;
 }
+
+export async function mayAdministerBusinessName() {
+  const { data, error } = await supabase.rpc("is_platform_owner");
+  return !error && data === true;
+}

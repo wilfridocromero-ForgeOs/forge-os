@@ -1,9 +1,9 @@
 import { questions, sectors } from "./data.js";
+import { readAdaptiveSector } from "./sectorMarker.js";
 import { buildReport, getQuestions, pruneAnswers } from "./engine.js";
 import { normalizeDiscoveryOptions } from "../../discovery/responseTypes.js";
 
 const PREFIX = "[DIAG-01A:";
-const marker = /^\[DIAG-01A:v1:([a-z]+)\](?:\r?\n|$)/;
 const questionPrefix = "DIAG-01A:";
 const invalid = Object.freeze({
   error: "La plantilla publicada de DIAG-01A no coincide con su versión o el ámbito del diagnóstico.",
@@ -12,7 +12,7 @@ const invalid = Object.freeze({
 function adaptiveSector(template) {
   const description = template?.description;
   if (typeof description !== "string" || !description.startsWith(PREFIX)) return null;
-  const sector = description.match(marker)?.[1];
+  const sector = readAdaptiveSector(description);
   return sectors.some((item) => item.id === sector) ? sector : false;
 }
 
@@ -20,6 +20,12 @@ export function discoveryTemplateDescription(template) {
   return adaptiveSector(template)
     ? template.description.split(/\r?\n/).slice(1).join("\n")
     : template?.description;
+}
+
+export function prioritizeBarberTemplates(templates, organizationId) {
+  const matches = template => template?.organization_id === organizationId &&
+    template.status === "published" && Boolean(template.published_at) && adaptiveSector(template) === "barberia";
+  return [...templates.filter(matches), ...templates.filter(template => !matches(template))];
 }
 
 function matchesQuestion(native, rule) {

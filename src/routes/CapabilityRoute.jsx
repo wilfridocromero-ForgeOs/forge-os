@@ -1,8 +1,8 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../Context/AuthContext";
 
-export default function CapabilityRoute({ capability, children }) {
-  const { hasCapability, loading, identityStatus, identityError } = useAuth();
+export default function CapabilityRoute({ capability, moduleKey, children }) {
+  const { hasCapability, canAccess, loading, identityStatus, identityError } = useAuth();
 
   if (loading) {
     return <div className="flex min-h-[60vh] items-center justify-center text-sm text-zinc-400">Verificando permisos...</div>;
@@ -16,7 +16,8 @@ export default function CapabilityRoute({ capability, children }) {
     );
   }
 
-  if (hasCapability(capability)) return children;
+  if (identityStatus === "authorized" && (capability || moduleKey)
+    && (!capability || hasCapability(capability)) && (!moduleKey || canAccess(moduleKey))) return children;
 
   return (
     <div className="flex min-h-[60vh] items-center justify-center px-6 text-center">

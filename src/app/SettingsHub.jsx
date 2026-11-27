@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Save } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import Card from "../components/ui/Card";
 import Page from "../components/ui/Page";
@@ -7,8 +7,11 @@ import ProfileModal from "../components/Layout/ProfileModal";
 import { useAuth } from "../Context/AuthContext";
 import { CAPABILITIES } from "../config/capabilities";
 import { settingsSections } from "../config/navigation";
+import { isAuthorizedBusiness } from "../features/organization-onboarding/businessExperience";
 import MembersSettings from "./settings/MembersSettings";
 import DivisionAdministration from "./settings/DivisionsSettings";
+import BusinessSetup from "../features/organization-onboarding/BusinessSetup";
+import { mayAdministerBusinessName } from "../services/OrganizationService";
 
 const ORGANIZATION_TYPE_LABELS = {
   internal: "Organización interna",
@@ -19,11 +22,13 @@ const ORGANIZATION_TYPE_LABELS = {
 };
 
 export default function SettingsHub() {
-  const { hasCapability } = useAuth();
+  const auth = useAuth();
+  const { hasCapability } = auth;
+  const business = isAuthorizedBusiness(auth);
 
   return (
     <Page className="space-y-7">
-      <SettingsHeader title="Centro de Configuración" description="Administra tu cuenta y, según tu rol, la organización activa." hub />
+      <SettingsHeader title={business ? "Configuración de mi negocio" : "Centro de Configuración"} description={business ? "Consulta tu perfil y administra los datos de tu negocio y su equipo." : "Administra tu cuenta y, según tu rol, la organización activa."} hub />
       <div className="space-y-7">
         {settingsSections.map((section) => {
           const items = section.items.filter((item) => !item.capability || hasCapability(item.capability));
@@ -78,8 +83,25 @@ export function AccountSettings() {
 }
 
 export function CompanySettings() {
-  const { organization, hasCapability, updateOrganizationName } = useAuth();
-  const canEdit = hasCapability(CAPABILITIES.updateOrganizationProfile);
+  const auth = useAuth();
+  return <ScopedCompanySettings key={JSON.stringify([auth.user?.id, auth.organization?.id])} business={isAuthorizedBusiness(auth)} />;
+}
+
+function ScopedCompanySettings({ business }) {
+  const { user, organization, hasCapability, updateOrganizationName } = useAuth();
+  const eligible = hasCapability(CAPABILITIES.updateOrganizationProfile);
+  const [editableScope, setEditableScope] = useState(null);
+  const scope = JSON.stringify([user?.id, organization?.id]);
+  const canEdit = eligible && editableScope === scope;
+  useEffect(() => {
+    let active = true;
+    if (eligible && user?.id && organization?.id) {
+      mayAdministerBusinessName().then(allowed => {
+        if (active) setEditableScope(allowed ? scope : null);
+      }).catch(() => { if (active) setEditableScope(null); });
+    }
+    return () => { active = false; };
+  }, [eligible, user?.id, organization?.id, scope]);
   const [name, setName] = useState(organization?.name ?? "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -87,6 +109,7 @@ export function CompanySettings() {
 
   async function saveCompany(event) {
     event.preventDefault();
+    if (!canEdit) return;
     setSaving(true);
     setMessage("");
     try {
@@ -100,8 +123,9 @@ export function CompanySettings() {
   }
 
   return (
-    <SettingsSectionLayout title="Empresa" description="Información y configuración disponible de la organización activa.">
-      <Card hover={false} contentClassName="p-5 sm:p-6">
+    <SettingsSectionLayout title={business ? "Mi negocio" : "Empresa"} description={business ? "Perfil empresarial y primeros pasos de tu equipo." : "Información y configuración disponible de la organización activa."}>
+      {business && <BusinessSetup organization={organization} />}
+      {(!business || canEdit) && <Card hover={false} contentClassName="p-5 sm:p-6">
         <form onSubmit={saveCompany}>
           <label className="block max-w-xl">
             <span className="mb-2 block text-sm text-zinc-400">Nombre de la organización</span>
@@ -127,7 +151,7 @@ export function CompanySettings() {
           <SettingValue label="Última actualización" value={formatDate(organization?.updated_at)} />
         </dl>
         <p className="mt-6 text-sm leading-6 text-zinc-500">El tipo de organización es informativo y no se modifica desde este panel.</p>
-      </Card>
+      </Card>}
     </SettingsSectionLayout>
   );
 }

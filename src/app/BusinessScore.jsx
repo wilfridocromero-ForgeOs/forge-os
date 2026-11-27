@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { Link } from "react-router-dom";
 import { useOrganizationResource } from "../hooks/useOrganizationResource";
 import { Building2, CheckCircle2, ClipboardCheck, Target } from "lucide-react";
 
@@ -6,20 +7,18 @@ import Card from "../components/ui/Card";
 import Page from "../components/ui/Page";
 import OrvesenScore from "../components/business/OrvesenScore";
 import { useAuth } from "../Context/AuthContext";
-import { supabase } from "../lib/supabase";
-
-async function loadBusiness(organizationId) {
-  const { data, error } = await supabase.from("clients")
-    .select("id, company_name, contact_name, industry, status, score, email, phone, website, portal_enabled")
-    .eq("workspace_organization_id", organizationId)
-    .maybeSingle();
-  if (error) throw error;
-  return data || null;
-}
+import { loadBusinessWorkspaceProfile } from "../services/BusinessWorkspaceProfile";
+import { useBusinessExperience } from "../features/organization-onboarding/useBusinessExperience";
+import { isAuthorizedBusiness } from "../features/organization-onboarding/businessExperience.js";
+import { dimensions } from "../features/discovery-execution/adaptive/data.js";
 
 export default function BusinessScore() {
-  const { profile } = useAuth();
-  const { data: business, loading, error: message } = useOrganizationResource(profile?.organization_id, loadBusiness, null);
+  const auth = useAuth();
+  const { canAccess } = auth;
+  const profileId = isAuthorizedBusiness(auth) && canAccess("clients") ? auth.organization.id : null;
+  const profile = useOrganizationResource(profileId, loadBusinessWorkspaceProfile, null, auth.session?.user?.id);
+  const { data: business, loading, error: message } = profile;
+  const { isBarber, businessName } = useBusinessExperience(profile);
 
   const completeness = useMemo(() => {
     if (!business) return null;
@@ -36,13 +35,20 @@ export default function BusinessScore() {
       <section className="grid gap-4 xl:grid-cols-[1fr_.8fr]">
         <OrvesenScore label="BUSINESS SCORE" score={score} max={1000} status={business?.status || "Evaluación pendiente"} description={score ? "Puntuación registrada en el perfil de este negocio." : "El Score estará disponible cuando exista un resultado verificado para este negocio."} loading={loading} compact />
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-1">
-          <Summary icon={Building2} label="Negocio" value={business?.company_name || "Vinculación pendiente"} />
+          <Summary icon={Building2} label="Negocio" value={business?.company_name || businessName || "Vinculación pendiente"} />
           <Summary icon={CheckCircle2} label="Perfil completo" value={completeness == null ? "Desconocido" : `${completeness}%`} />
           <Summary icon={Target} label="Estado" value={business?.status || "Pendiente"} />
           <Summary icon={ClipboardCheck} label="Evaluación" value={score ? "Puntuación registrada" : "Sin resultado verificado"} />
         </div>
       </section>
-      <Card hover={false} contentClassName="p-5 sm:p-6"><h2 className="text-lg font-semibold text-white">Aspectos del negocio</h2><div className="mt-4 grid gap-3 md:grid-cols-2"><Item text="Salud operativa y organización" /><Item text="Presencia digital y experiencia del cliente" /><Item text="Ventas, seguimiento y oportunidades" /><Item text="Procesos, documentación y próximos pasos" /></div><p className="mt-5 text-sm leading-6 text-zinc-500">Esta vista consulta el perfil de la empresa. Un resultado de Discovery requiere una evaluación verificada.</p></Card>
+      <Card hover={false} contentClassName="p-5 sm:p-6">
+        <h2 className="text-lg font-semibold text-white">{isBarber ? "Qué evalúa Discovery en tu barbería" : "Aspectos del negocio"}</h2>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">{isBarber
+          ? dimensions.map(dimension => <Item key={dimension.id} text={dimension.label} />)
+          : <><Item text="Salud operativa y organización" /><Item text="Presencia digital y experiencia del cliente" /><Item text="Ventas, seguimiento y oportunidades" /><Item text="Procesos, documentación y próximos pasos" /></>}</div>
+        <p className="mt-5 text-sm leading-6 text-zinc-500">Esta vista consulta el perfil de la empresa. Un resultado de Discovery requiere una evaluación verificada.</p>
+        {isBarber && canAccess("discovery") && <Link className="mt-3 inline-flex min-h-11 items-center rounded-xl border border-zinc-700 px-4 text-sm font-semibold" to="/discovery">Ver mi diagnóstico</Link>}
+      </Card>
     </Page>
   );
 }

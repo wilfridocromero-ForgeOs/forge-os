@@ -1,7 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { questions, sectors } from "./data.js";
-import { bindAdaptiveAssessment, projectAdaptiveDiscovery } from "./discoveryAdapter.js";
+import { bindAdaptiveAssessment, prioritizeBarberTemplates, projectAdaptiveDiscovery } from "./discoveryAdapter.js";
+
+test("the barber catalog promotes only published local barber diagnostics without losing other options", () => {
+  const barber = assessmentFor().discovery_templates;
+  const salon = assessmentFor("peluqueria").discovery_templates;
+  const otherOrganization = { ...barber, organization_id: "org-b" };
+  const draft = { ...barber, status: "draft" };
+  const templates = [salon, otherOrganization, draft, barber];
+  assert.deepEqual(prioritizeBarberTemplates(templates, "org-a"), [barber, salon, otherOrganization, draft]);
+  assert.equal(templates[0], salon);
+});
 
 function assessmentFor(sector = "barberia") {
   return {

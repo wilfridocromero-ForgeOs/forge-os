@@ -3,6 +3,8 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { AlertCircle, Archive, ArchiveRestore, ArrowDown, Check, Ellipsis, Info, LoaderCircle, Menu, MessageSquareText, Pencil, Plus, RefreshCw, RotateCcw, Search, Send, Sparkles, Undo2, X } from "lucide-react";
 
 import { useAuth } from "../Context/AuthContext";
+import { useBusinessExperience } from "../features/organization-onboarding/useBusinessExperience";
+import { businessWelcome } from "../features/organization-onboarding/businessExperience.js";
 import { supabase } from "../lib/supabase";
 import OrbMarkdown from "../features/orb/OrbMarkdown";
 import OrbActionProposal from "../features/orb/OrbActionProposal";
@@ -103,6 +105,8 @@ function ScopedOrbExperience({ surfaceOverride = null, mode = "page", onVisualSt
   const [searchParams] = useSearchParams();
   const { state: routeState } = useLocation();
   const { session, organization, canAccess } = useAuth();
+  const { isBusiness, isBarber, businessName } = useBusinessExperience();
+  const starterPrompts = isBusiness ? businessWelcome(isBarber, canAccess) : ORB_STARTER_PROMPTS;
   const userId = session?.user?.id;
   const organizationId = organization?.id;
   const managementScope = conversationScope({ userId, organizationId });
@@ -1126,8 +1130,12 @@ function ScopedOrbExperience({ surfaceOverride = null, mode = "page", onVisualSt
       {hasConversation && discoveryLink ? <div className="flex shrink-0 justify-end px-3 sm:px-6">{discoveryLink}</div> : null}
       <p className="orb-sr-only" aria-live="polite">{announcement}</p>
       {!hasConversation ? <div className="orb-welcome">
-        <OrbSphere size={88} state={sending ? "thinking" : actionVisualState} className="orb-welcome-sphere" /><p className="orb-eyebrow">ORVESEN IA</p><h1>Orb</h1><h2>¿En qué trabajamos hoy?</h2><p className="orb-welcome-copy">Tu inteligencia para pensar, decidir y operar mejor.</p>
-        <div className="orb-suggestions">{ORB_STARTER_PROMPTS.map((prompt) => <button key={prompt.text} type="button" onClick={() => applyStarterPrompt(prompt.text)}>{prompt.text}</button>)}{discoveryLink}</div>
+        <OrbSphere size={88} state={sending ? "thinking" : actionVisualState} className="orb-welcome-sphere" />
+        <p className="orb-eyebrow">{isBusiness ? businessName || "Mi negocio" : "ORVESEN IA"}</p>
+        <h1>Orb</h1>
+        <h2>{isBarber ? "¿Qué necesita tu barbería hoy?" : isBusiness ? "¿Qué quieres mejorar en tu negocio?" : "¿En qué trabajamos hoy?"}</h2>
+        <p className="orb-welcome-copy">{isBarber ? "Podemos revisar tus citas, preparar el día o encontrar un próximo paso para que tus clientes vuelvan." : isBusiness ? "Cuéntame tu objetivo y revisamos juntos la información disponible de tu negocio." : "Tu inteligencia para pensar, decidir y operar mejor."}</p>
+        <div className="orb-suggestions">{starterPrompts.map((prompt) => <button key={prompt.text} type="button" onClick={() => applyStarterPrompt(prompt.text)}>{prompt.text}</button>)}{discoveryLink}</div>
       </div> : <div className="orb-message-scroll" ref={scrollRef} onScroll={handleScroll} onWheel={markUserScrollIntent} onTouchStart={markUserScrollIntent} onTouchMove={markUserScrollIntent} onTouchEnd={markUserScrollIntent} onTouchCancel={markUserScrollIntent} onPointerDown={markUserScrollIntent} onKeyDown={markUserScrollIntent}><div className="orb-message-column" role="log" aria-live="off" aria-label="Conversación con Orb">
         {loadingMessages ? <div className="orb-centered-state"><LoaderCircle className="orb-spin" size={22} /> Cargando conversación</div> : null}
         {!loadingMessages && messages.map((message) => <OrbMessage key={message.id} message={message} sending={sending} onRetry={handleRetry} onRefresh={handleRefresh} proposals={proposalsForMessage(actionProposalGroups, message)} onConfirmProposal={onConfirmProposal} onCancelProposal={onCancelProposal} onRequestProposalChanges={onRequestProposalChanges} />)}

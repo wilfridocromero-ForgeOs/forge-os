@@ -16,11 +16,13 @@ import {
 import { useAuth } from "../../Context/AuthContext";
 import ProfileModal from "./ProfileModal";
 import { useTheme } from "../../Context/ThemeContext";
-import { quickCreateItems } from "../../config/navigation";
+import { quickActionsForWorkspace } from "../../config/navigation";
 import NotificationBell from "../notifications/NotificationBell";
 
 export default function Header({ setSidebarOpen }) {
-  const { logout, displayName, initial, displayTitle } = useAuth();
+  const auth = useAuth();
+  const { logout, displayName, initial, displayTitle } = auth;
+  const actions = quickActionsForWorkspace(auth);
   const [profileOpen, setProfileOpen] = useState(false);
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
@@ -59,6 +61,7 @@ export default function Header({ setSidebarOpen }) {
       <div className="flex min-w-0 items-center gap-4">
 
         <button
+          aria-label="Abrir menú de navegación"
           onClick={() => setSidebarOpen(true)}
           className="
             flex
@@ -152,7 +155,7 @@ export default function Header({ setSidebarOpen }) {
           {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
         </button>
 
-        <HeadlessMenu as="div" className="relative hidden sm:block">
+        {actions.length > 0 && <HeadlessMenu as="div" className="relative hidden sm:block">
           <HeadlessMenu.Button
           className="
             hidden
@@ -182,9 +185,9 @@ export default function Header({ setSidebarOpen }) {
           Nuevo
           </HeadlessMenu.Button>
           <HeadlessMenu.Items className="absolute right-0 mt-3 w-60 overflow-hidden rounded-2xl border border-zinc-800 bg-[#111113] p-1.5 shadow-2xl focus:outline-none">
-            {quickCreateItems.map(({ label, to, icon: Icon }) => <HeadlessMenu.Item key={to}>{({ active }) => <button onClick={() => navigate(to)} className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm ${active ? "bg-zinc-900" : ""}`}><Icon size={17} className="text-zinc-500" />{label}</button>}</HeadlessMenu.Item>)}
+            {actions.map(({ label, to, icon: Icon }) => <HeadlessMenu.Item key={to}>{({ active }) => <button onClick={() => navigate(to)} className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm ${active ? "bg-zinc-900" : ""}`}><Icon size={17} className="text-zinc-500" />{label}</button>}</HeadlessMenu.Item>)}
           </HeadlessMenu.Items>
-        </HeadlessMenu>
+        </HeadlessMenu>}
 
         <NotificationBell />
 

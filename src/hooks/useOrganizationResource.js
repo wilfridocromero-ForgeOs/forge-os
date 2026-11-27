@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 
 // Each transition gets its own identity, including A → B → A.
-export function useOrganizationResource(organizationId, load, emptyValue) {
-  const request = useMemo(() => ({ organizationId }), [organizationId]);
+export function useOrganizationResource(organizationId, load, emptyValue, actorId = null) {
+  const request = useMemo(() => ({ organizationId, actorId }), [organizationId, actorId]);
   const [result, setResult] = useState(null);
   useEffect(() => {
     if (!request.organizationId) return undefined;

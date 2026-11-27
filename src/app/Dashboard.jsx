@@ -26,6 +26,8 @@ import {
   buildOrbNowBriefing,
 } from "../features/dashboard/dashboardViewModel";
 import "./Dashboard.css";
+import BusinessDashboard from "../features/dashboard/BusinessDashboard";
+import { isAuthorizedBusiness } from "../features/organization-onboarding/businessExperience";
 
 const DAY_STATUS = {
   overdue: {
@@ -67,6 +69,13 @@ function countValue(source, fallback = 0) {
 }
 
 export default function Dashboard() {
+  const auth = useAuth();
+  if (isAuthorizedBusiness(auth)) return <BusinessDashboard key={auth.session.user.id + ":" + auth.organization.id} />;
+  if (auth.organization?.organization_type !== "internal") return <Page><p role="status">No se pudo verificar el espacio de trabajo activo.</p></Page>;
+  return <InternalDashboard />;
+}
+
+function InternalDashboard() {
   const navigate = useNavigate();
 
   const {

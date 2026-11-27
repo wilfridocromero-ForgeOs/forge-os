@@ -1,0 +1,16 @@
+.business-home-mark { flex: none; color: #b99971; }
+.business-home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .75rem; }
+.business-home-link { display: flex; gap: .85rem; align-items: center; border: 1px solid #353535; border-radius: 1.1rem; padding: 1.1rem; background: #141416; color: #eee; min-width: 0; }
+.business-home-link > svg { flex: none; color: #c5a57b; }
+.business-home-link > span { flex: 1; min-width: 0; }
+.business-home-link strong, .business-home-events strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.business-home-link small, .business-home-events time, .business-home-note { display: block; color: #b5b4b7; font-size: .88rem; line-height: 1.5; }
+.business-home-link:hover, .business-home-link:focus-visible { border-color: #c5a57b; }
+.business-home-note, .business-home-events { margin-top: 1rem; }
+.business-home-events li { display: flex; align-items: center; gap: .85rem; padding: .65rem 0; }
+html[data-theme="light"] .business-home-link { color: #262322; background: #fff; border-color: #d5cdc5; }
+html[data-theme="light"] .business-home-mark,
+html[data-theme="light"] .business-home-link > svg { color: #72502c; }
+html[data-theme="light"] .business-home-link small,
+html[data-theme="light"] .business-home-events time,
+html[data-theme="light"] .business-home-note { color: #54504d; }
