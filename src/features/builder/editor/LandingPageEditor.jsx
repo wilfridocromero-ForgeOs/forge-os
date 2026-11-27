@@ -1,3 +1,5 @@
+import { registerBuilderMobileModal } from "./builderMobileModal.js";
+import { registerBuilderVisualViewport } from "./builderVisualViewport.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowUp, Copy, GripVertical, Heading, Image, Layers3, Maximize2, Monitor, MousePointerClick, Palette, Pilcrow, Redo2, Smartphone, Tablet, Trash2, Type, Undo2, Waypoints } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -85,6 +87,41 @@ export default function LandingPageEditor({ asset }) {
   const libraryDragRef = useRef(null);
   const canvasShellRef = useRef(null);
   const autoScrollRef = useRef({ frame: null, pointerY: null });
+  const editorRootRef = useRef(null);
+  const mobileLayerRef = useRef(null);
+  const mobilePanelRef = useRef(null);
+  const mobileModalRef = useRef(null);
+  const mobileReturnFocusRef = useRef(null);
+  const mobileIntentRef = useRef(mobileAddOpen);
+  mobileIntentRef.current = mobileAddOpen;
+
+  useLayoutEffect(() => {
+    if (!mobileAddOpen || !state || asset.lifecycle === "archived" || !mobilePanelRef.current) return undefined;
+    const scope = registerBuilderMobileModal({
+      layer: mobileLayerRef.current,
+      panel: mobilePanelRef.current,
+      returnFocus: mobileReturnFocusRef.current || document.activeElement,
+      fallbackFocus: () => {
+        const editor = editorRootRef.current;
+        const visible = (node) => node?.getClientRects().length && !node.closest("[inert]");
+        return [...(editor?.querySelectorAll(".landing-mobile-context button, .landing-palette button") || [])].find(visible) || editor;
+      },
+      onClose: () => closeMobileTools(),
+    });
+    mobileModalRef.current = scope;
+    const visibleFrame = registerBuilderVisualViewport(mobilePanelRef.current);
+    return () => {
+      visibleFrame.dispose();
+      // A close render restores the trigger. An unmount/asset change must not
+      // pull focus back from a destination or a higher-priority modal.
+      scope.dispose({ restoreFocus: !mobileIntentRef.current });
+      if (mobileModalRef.current === scope) mobileModalRef.current = null;
+    };
+  }, [mobileAddOpen, Boolean(state), asset.id, asset.lifecycle]);
+
+
+
+
 
   useEffect(() => {
     let active = true;
@@ -159,6 +196,7 @@ export default function LandingPageEditor({ asset }) {
 
   useEffect(() => {
     const keys = (event) => {
+      if (mobileModalRef.current?.isActive()) return;
       const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(event.target?.tagName) || event.target?.isContentEditable;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); dispatch({ type: event.shiftKey ? "redo" : "undo" }); }
       else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") { event.preventDefault(); dispatch({ type: "redo" }); }
@@ -211,6 +249,7 @@ export default function LandingPageEditor({ asset }) {
   }
 
   const mobileActivate = (handler) => (event) => {
+    if (!mobileAddOpen && window.matchMedia("(max-width: 900px)").matches) mobileReturnFocusRef.current = event.currentTarget;
     event.stopPropagation();
     handler();
   };
@@ -511,7 +550,7 @@ export default function LandingPageEditor({ asset }) {
   const validation = validateLandingDocument(state.document);
   const editorActions = { dropTarget: dragState.target, move: moveSelection, duplicate: duplicateSelection, remove: removeSelection, openPanel, editing, pendingInsert, onPlace: placePendingInsert };
 
-  return <div className={`landing-editor ${state.selection && !panelOpen ? "has-context-toolbar" : ""} ${pendingInsert ? "is-mobile-placing" : ""}`}>
+  return <div ref={editorRootRef} tabIndex={-1} className={`landing-editor ${state.selection && !panelOpen ? "has-context-toolbar" : ""} ${pendingInsert ? "is-mobile-placing" : ""}`}>
     <header className="landing-editor-bar"><button onClick={leave} aria-label="Volver a Builder"><ArrowLeft/></button><div className="landing-editor-identity"><span>BUILDER · LANDING</span><strong>{asset.name}</strong><small>Borrador</small></div><div className="landing-editor-history"><button onClick={() => dispatch({ type: "undo" })} disabled={!state.past.length} aria-label="Deshacer"><Undo2/></button><button onClick={() => dispatch({ type: "redo" })} disabled={!state.future.length} aria-label="Rehacer"><Redo2/></button></div><div className="landing-preview-switch" aria-label="Vista responsive">{PREVIEWS.map(({ id, label, Icon }) => <button key={id} title={label} className={state.preview === id ? "is-active" : ""} onClick={() => dispatch({ type: "preview", preview: id })} aria-pressed={state.preview === id}><Icon/><span>{label}</span></button>)}</div><span className={`landing-save ${status}`}>{saveLabel(status)}</span></header>
     {(error || status === "conflict") && <div className="landing-editor-alert" role="alert"><span>{status === "conflict" ? "Esta página cambió en otra sesión." : error}</span>{status === "conflict" ? <><button onClick={reloadRemote}>Recargar versión remota</button><button onClick={() => navigator.clipboard?.writeText(JSON.stringify(localConflictDocument, null, 2))}>Copiar cambios locales</button></> : status === "error" && <button onClick={() => autosaveRef.current?.retry()}>Reintentar guardado</button>}</div>}
     <div className={`landing-editor-body ${panelOpen && state.selection ? "has-inspector" : ""} ${mobileAddOpen ? "mobile-add-open" : ""} ${globalStylesOpen ? "has-global-styles" : ""}`}>
@@ -519,7 +558,7 @@ export default function LandingPageEditor({ asset }) {
         <button type="button" className="landing-mobile-sheet-handle" aria-label="Cerrar panel" onClick={closeMobileTools}><span/></button>
         <div className="landing-palette-tabs">
           <button type="button" className={!globalStylesOpen ? "is-active" : ""} onClick={() => setGlobalStylesOpen(false)}>＋ Añadir</button>
-          <button type="button" className={globalStylesOpen ? "is-active" : ""} onClick={() => { setGlobalStylesOpen(true); setMobileAddOpen(true); }}>Estilos de página</button>
+          <button type="button" className={globalStylesOpen ? "is-active" : ""} onClick={(event) => { mobileReturnFocusRef.current = event.currentTarget; setGlobalStylesOpen(true); setMobileAddOpen(true); }}>Estilos de página</button>
         </div>
         {globalStylesOpen ? <DesignControls document={state.document} replace={replace} onInsertSavedButton={insertSavedButton} onStartLibraryDrag={startLibraryDrag}/> : <>
           <span>AÑADIR</span>
@@ -531,9 +570,9 @@ export default function LandingPageEditor({ asset }) {
           {filteredPatterns.map((item) => <button className="landing-pattern-card" key={item.id} draggable data-palette-kind="palette-pattern" data-palette-id={item.id} data-pattern-group={item.group} onDragStart={dragStart} onDragEnd={dragEnd} onClick={mobileActivate(() => beginMobilePlacement({ kind: "palette-pattern", id: item.id, label: item.label }))}><PatternPreview type={item.preview}/><span><small>{item.group}</small><strong>{item.label}</strong></span><GripVertical aria-hidden="true"/></button>)}
         </>}
       </aside>
-      {mobileAddOpen && typeof document !== "undefined" && createPortal(<div className="orvesen-mobile-add-layer" role="presentation">
+      {mobileAddOpen && typeof document !== "undefined" && createPortal(<div ref={mobileLayerRef} className="orvesen-mobile-add-layer" role="presentation">
         <button type="button" className="orvesen-mobile-add-backdrop" aria-label="Cerrar panel" onClick={closeMobileTools}/>
-        <section className="orvesen-mobile-add-sheet" role="dialog" aria-modal="true" aria-label={globalStylesOpen ? "Estilos de página" : "Añadir contenido"} onClick={(event) => event.stopPropagation()}>
+        <section ref={mobilePanelRef} tabIndex={-1} className="orvesen-mobile-add-sheet" role="dialog" aria-modal="true" aria-label={globalStylesOpen ? "Estilos de página" : "Añadir contenido"} onClick={(event) => event.stopPropagation()}>
           <div className="orvesen-mobile-add-grab"><span/></div>
           <div className="orvesen-mobile-add-tabs">
             <button type="button" className={!globalStylesOpen ? "is-active" : ""} onClick={() => setGlobalStylesOpen(false)}>＋ Añadir</button>

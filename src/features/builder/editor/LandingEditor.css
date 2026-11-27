@@ -965,3 +965,9 @@
 
   .landing-empty-place{min-height:3.5rem!important;width:min(100%,22rem)!important;border:1.5px dashed var(--le-gold)!important;background:color-mix(in srgb,var(--le-gold) 10%,transparent)!important;color:var(--le-gold)!important;touch-action:manipulation!important}
 }
+
+/* A4.2: keyboard/pinch geometry is local to this Builder sheet, never the app shell. */
+@media(max-width:900px){.orvesen-mobile-add-sheet[data-builder-visual-viewport="true"]{box-sizing:border-box;left:calc(var(--builder-vv-left) + max(12px,env(safe-area-inset-left)));right:auto;top:calc(var(--builder-vv-top) + max(12px,env(safe-area-inset-top)));bottom:auto;width:calc(var(--builder-vv-width) - max(12px,env(safe-area-inset-left)) - max(12px,env(safe-area-inset-right)));height:calc(var(--builder-vv-height) - max(12px,env(safe-area-inset-top)) - max(12px,env(safe-area-inset-bottom)))}}
+
+/* The sticky library tabs must not cover the only usable scroll row above a keyboard. */
+@media(max-width:900px){.orvesen-mobile-add-sheet[data-builder-visual-viewport="true"] .landing-global-nav{position:static}}

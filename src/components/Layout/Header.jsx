@@ -56,12 +56,13 @@ export default function Header({ setSidebarOpen }) {
     >
       {/* Lado izquierdo */}
 
-      <div className="flex items-center gap-4">
+      <div className="flex min-w-0 items-center gap-4">
 
         <button
           onClick={() => setSidebarOpen(true)}
           className="
             flex
+            md:shrink-0
             h-11
             w-11
             items-center
@@ -83,7 +84,7 @@ export default function Header({ setSidebarOpen }) {
           <Menu size={20} />
         </button>
 
-        <div className="flex items-center gap-1.5 lg:hidden">
+        <div className="flex md:shrink-0 items-center gap-1.5 lg:hidden">
           <img src="/orvesen-mark.png" alt="" className="h-9 w-9 object-contain drop-shadow-md" />
           <span className="hidden text-sm font-bold tracking-[0.17em] min-[390px]:block">ORVESEN</span>
         </div>
@@ -93,6 +94,7 @@ export default function Header({ setSidebarOpen }) {
             hidden
             md:flex
 
+            min-w-0
             w-[420px]
 
             items-center
@@ -114,13 +116,14 @@ export default function Header({ setSidebarOpen }) {
         >
           <Search
             size={18}
-            className="text-zinc-500"
+            className="shrink-0 lg:shrink text-zinc-500"
           />
 
           <input
             type="text"
             placeholder="Buscar clientes, proyectos..."
             className="
+              min-w-0
               w-full
               bg-transparent
 
